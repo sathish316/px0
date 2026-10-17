@@ -1,0 +1,20 @@
+{
+  "verdict": "request_changes",
+  "summary": "Adds retry with backoff to the sync client. The retry loop can spin forever on a permanent error, which blocks merging.\n\n🔍 **Data model** `sync/client.go:88`: the new `Attempt` field is serialized into the queue; check consumers that decode it.",
+  "comments": [
+    {
+      "path": "sync/client.go",
+      "line": 54,
+      "severity": "blocker",
+      "title": "Unbounded retry",
+      "body": "`for` has no attempt cap, so a 4xx that will never succeed retries forever and holds the worker. Cap it (for example `maxAttempts = 5`) and return the last error; do not retry 4xx other than 429."
+    },
+    {
+      "path": "sync/client_test.go",
+      "line": 21,
+      "severity": "nit",
+      "title": "Sleep in test",
+      "body": "`time.Sleep(2 * time.Second)` makes this test slow; inject the clock or the backoff function instead."
+    }
+  ]
+}

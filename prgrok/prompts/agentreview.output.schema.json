@@ -1,0 +1,22 @@
+{
+  "type": "object",
+  "required": ["verdict", "summary", "comments"],
+  "properties": {
+    "verdict": { "enum": ["approve", "approve_with_suggestions", "request_changes"] },
+    "summary": { "type": "string" },
+    "comments": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["path", "line", "severity", "body"],
+        "properties": {
+          "path": { "type": "string", "description": "a path from a FILE line of the diff" },
+          "line": { "type": "integer", "description": "line number of the NEW file, from the diff's gutter" },
+          "severity": { "enum": ["blocker", "major", "minor", "nit"] },
+          "title": { "type": "string", "description": "a few words" },
+          "body": { "type": "string", "description": "Markdown: what is wrong, why, what to change" }
+        }
+      }
+    }
+  }
+}
