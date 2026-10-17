@@ -22,7 +22,7 @@ fail() { printf ' ✗ %s\n' "$1" >&2; exit 1; }
 
 command -v npm >/dev/null 2>&1 || fail "npm is required to install Electron"
 
-step "Seeding refactor catalog..."
+step "Seeding refactor and code smell catalogs..."
 sh "$ROOT/scripts/seed-catalog.sh" >/dev/null
 
 # 1. Server binary
