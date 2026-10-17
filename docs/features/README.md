@@ -19,6 +19,7 @@ This directory provides comprehensive documentation for all px0 user-facing feat
 | **Coding Agent Editing** | `Alt+E`, Right-click | Delegating edits to Claude Code, Gemini CLI, Cursor Agent, and more | [Agent Editing](agent-editing.md) |
 | **Threads** | `Alt+T` | Long-running, multi-turn conversations with your coding harness that can read and change any file, with per-turn changed files | [Threads](threads.md) |
 | **Refactor** | Right inspector | Pick a refactoring strategy from your editable catalog and get an unsent agent thread prefilled with the file, lines and prompt | [Refactor](refactor.md) |
+| **Smells** | Right inspector | Tick code smells from an editable catalog, Detect them in the open file (static analysis, language server or an agent), then Fix sends the findings to an unsent agent thread | [Code smells](code-smells.md) |
 | **Semantic Code Intelligence** | `F12`, `Shift+F12`, `Alt+Shift+H` | Go to Definition, Find References, Call Trails, and Hover docs | [LSP & Intelligence](lsp-code-intelligence.md) |
 | **Markdown Preview** | `Alt+M` | Full GFM preview, Mermaid diagrams, syntax-highlighted code fences, and scroll sync | [Markdown Preview](markdown-preview.md) |
 | **CSV / TSV Table View** | `Alt+M` | Data files open as a table with a sticky header and source-line gutter | [Table View](table-view.md) |

@@ -18,7 +18,7 @@ import (
 // is the prompt sent to the agent. `{name:default}` in a prompt is a
 // placeholder the sidebar renders as an editable text box.
 
-//go:embed catalog/RefactorCatalog.md
+//go:embed catalog/*.md
 var catalogFS embed.FS
 
 const refactorCatalogFile = "RefactorCatalog.md"
@@ -54,15 +54,22 @@ func refactorCatalogPath() string {
 
 // ensureRefactorCatalog writes the bundled catalog when the user has none. It
 // never overwrites an existing file, so the user's edits are safe.
-func ensureRefactorCatalog() (string, error) {
-	p := refactorCatalogPath()
+func ensureRefactorCatalog() (string, error) { return ensureCatalog(refactorCatalogFile) }
+
+// ensureCatalog does the same for any bundled catalog file by name.
+func ensureCatalog(name string) (string, error) {
+	d := catalogDir()
+	p := ""
+	if d != "" {
+		p = filepath.Join(d, name)
+	}
 	if p == "" {
 		return "", errors.New("no home directory")
 	}
 	if _, err := os.Stat(p); err == nil {
 		return p, nil
 	}
-	def, err := catalogFS.ReadFile("catalog/" + refactorCatalogFile)
+	def, err := catalogFS.ReadFile("catalog/" + name)
 	if err != nil {
 		return "", err
 	}

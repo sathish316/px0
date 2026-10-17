@@ -38,7 +38,9 @@ export function setRightInspectorTab(tab) {
   $('#pane-right-search')?.classList.toggle('active', tab === 'search');
   $('#pane-right-threads')?.classList.toggle('active', tab === 'threads');
   $('#pane-right-refactor')?.classList.toggle('active', tab === 'refactor');
+  $('#pane-right-smells')?.classList.toggle('active', tab === 'smells');
   if (tab === 'refactor') emit('refactor:shown');
+  if (tab === 'smells') emit('smells:shown');
   fitInspectorTabs();
   if (tab === 'threads') emit('threads:shown');
   if (tab === 'symbols') {

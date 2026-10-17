@@ -55,6 +55,7 @@ type Server struct {
 	ix        *Index
 	viz       vizCache
 	prg       prgState
+	smells    smellState
 	lsp       *lspManager
 	tel       *TelemetryService // nil in tests; Track is nil-safe
 	agent     *agentManager     // nil unless main wires editing for this session
@@ -197,6 +198,10 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc(s.routePath("/api/settings"), s.handleSettings)
 	s.mux.HandleFunc(s.routePath("/api/refactor/catalog"), s.handleRefactorCatalog)
 	s.mux.HandleFunc(s.routePath("/api/refactor/open"), s.handleRefactorOpen)
+	s.mux.HandleFunc(s.routePath("/api/smells/catalog"), s.handleSmellCatalog)
+	s.mux.HandleFunc(s.routePath("/api/smells/open"), s.handleSmellOpen)
+	s.mux.HandleFunc(s.routePath("/api/smells/detect"), s.handleSmellDetect)
+	s.mux.HandleFunc(s.routePath("/api/smells/job"), s.handleSmellJob)
 	s.mux.HandleFunc(s.routePath("/api/pr/meta"), s.handlePRMeta)
 	s.mux.HandleFunc(s.routePath("/api/pr/comments"), s.handlePRComments)
 	s.mux.HandleFunc(s.routePath("/api/pr/comments/delete"), s.handlePRCommentDelete)
