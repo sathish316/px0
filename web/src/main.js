@@ -33,6 +33,7 @@ import { initViz } from './viz.js';
 import { initPRGrok } from './prgrok.js';
 import { initCommitGrok } from './commitgrok.js';
 import { initCodeGrok } from './codegrok.js';
+import { initCodeWiki } from './codewiki.js';
 
 // Initialize all subsystems
 initRenderer();
@@ -67,6 +68,7 @@ initViz();
 initPRGrok();
 initCommitGrok();
 initCodeGrok();
+initCodeWiki();
 
 // Bootstrap application lifecycle
 (async function boot() {

@@ -23,6 +23,7 @@ See full performance benchmarks and comparisons at [px0.ai/benchmarks](https://p
 - PRGrok: browse your project's GitHub or Bitbucket pull requests and have a coding harness explain one hunk by hunk, with diagrams and a spoken walkthrough (Kokoro, in the browser). Explanations are saved, so revisiting a file is instant.
 - CommitGrok: the same for your local git history, with a branch picker and the merge graph; explanations are saved per commit.
 - CodeGrok: explain the open file inline in the editor, element by element, with diagrams and a spoken walkthrough; notes are saved per file content.
+- CodeWiki: one click opens an agent thread with the CodeWiki prompt ready; choose a harness and model and it writes a linked Markdown wiki of the project into `.codewiki/`.
 - Unpushed commit review: Read the commits your branch is ahead of its tracking branch by, one file diff at a time, before you push them.
 - AI coding harness integration: Dispatch edits directly to Claude Code, Gemini CLI, Cursor Agent, Antigravity, OpenCode, Codex, Aider, or Goose with live reloading.
 - Fast navigation: Fuzzy file search, symbol outline, and workspace regex search in milliseconds.
