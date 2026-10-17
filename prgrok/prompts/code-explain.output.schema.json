@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "CodeGrok explain output",
+  "type": "object",
+  "required": ["overall", "elements"],
+  "properties": {
+    "overall": { "type": "string", "description": "what the file is for and how its parts fit, within limits.overall words" },
+    "elements": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["line", "end_line", "kind", "name", "summary"],
+        "properties": {
+          "line": { "type": "integer", "description": "first line of the element's declaration" },
+          "end_line": { "type": "integer", "description": "last line of the element" },
+          "kind": { "type": "string", "description": "class, struct, interface, function, method, block, ..." },
+          "name": { "type": "string" },
+          "summary": { "type": "string", "description": "WHAT and WHY, within limits.element words" }
+        }
+      }
+    }
+  }
+}

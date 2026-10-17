@@ -2,6 +2,7 @@
 import { $, $$, S, doc_, esc, api, isMac, MOD, LH } from './state.js';
 import { on } from './bus.js';
 import { vp, rowsEl, copyToClipboard, showToast } from './ui.js';
+import { rowTop } from './inline.js';
 import { render, paint, rowFor, markNodes } from './renderer.js';
 import { openFile } from './tabs.js';
 import { updateStatus } from './status.js';
@@ -349,14 +350,14 @@ export function previewTopLine() {
 
 function sourceTopLine() {
   const top = vp.getBoundingClientRect().top;
-  for (const r of rowsEl.children) if (r.getBoundingClientRect().bottom > top + 1) return +r.dataset.l;
+  for (const r of rowsEl.children) if (r.dataset.l && r.getBoundingClientRect().bottom > top + 1) return +r.dataset.l;
   return 1;
 }
 
 /* Put a source line at the top of the code view. Rows are placed by LH, which
    wrapped rows outgrow, so correct against where the row was actually painted. */
 function sourceToLine(line) {
-  vp.scrollTop = (line - 1) * LH;
+  vp.scrollTop = rowTop(doc_(), line);
   for (let i = 0; i < 3; i++) {
     paint();
     const r = rowFor(line);

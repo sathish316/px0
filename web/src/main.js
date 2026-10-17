@@ -32,6 +32,7 @@ import { initPRScope } from './prscope.js';
 import { initViz } from './viz.js';
 import { initPRGrok } from './prgrok.js';
 import { initCommitGrok } from './commitgrok.js';
+import { initCodeGrok } from './codegrok.js';
 
 // Initialize all subsystems
 initRenderer();
@@ -65,6 +66,7 @@ initPRScope();
 initViz();
 initPRGrok();
 initCommitGrok();
+initCodeGrok();
 
 // Bootstrap application lifecycle
 (async function boot() {

@@ -2,6 +2,7 @@
 import { $, esc, S, doc_, api, apiPost, apiPostJson, LH, CHUNK, withKeys } from './state.js';
 import { emit } from './bus.js';
 import { vp, sizer, rowsEl, editor } from './ui.js';
+import { lineTop } from './inline.js';
 import { render, layout, refineChunk } from './renderer.js';
 import { updateStatus, setStatusNote, refreshMetrics } from './status.js';
 import { pushHistory } from './history.js';
@@ -363,7 +364,7 @@ export async function reloadOpenTabs({ onlyIfChanged = false } = {}) {
 
 export function centerLine(n) {
   if (previewing()) { previewLine(n); return; }
-  const y = (n - 1) * LH - Math.max(0, vp.clientHeight / 2 - LH * 2);
+  const y = lineTop(doc_(), n) - Math.max(0, vp.clientHeight / 2 - LH * 2);
   vp.scrollTop = Math.max(0, y);
 }
 

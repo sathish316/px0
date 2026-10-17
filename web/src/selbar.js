@@ -83,7 +83,7 @@ function extractEditorSelection(range, d) {
     const rows = [];
     if (rowsEl) {
       for (const r of rowsEl.children) {
-        if (range.intersectsNode(r)) rows.push(r);
+        if (r.dataset.l && range.intersectsNode(r)) rows.push(r);
       }
     }
     if (!rows.length) return null;

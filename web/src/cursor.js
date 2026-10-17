@@ -1,6 +1,7 @@
 // web/src/cursor.js
 import { $, S, doc_, MOD, LH } from './state.js';
 import { vp, rowsEl } from './ui.js';
+import { lineTop } from './inline.js';
 import { paint, render, rowFor, placeCaret, toPoint } from './renderer.js';
 import { updateStatus } from './status.js';
 import { gotoDefinition } from './lsp.js';
@@ -210,7 +211,7 @@ export function moveCursor(delta, shift = false) {
   else d.selAnchor = null;
 
   d.cur = Math.max(1, Math.min(d.total, d.cur + delta));
-  const y = (d.cur - 1) * LH;
+  const y = lineTop(d, d.cur);
   if (y < vp.scrollTop) vp.scrollTop = y - LH;
   else if (y > vp.scrollTop + vp.clientHeight - LH * 2) vp.scrollTop = y - vp.clientHeight + LH * 3;
   render(); updateStatus();

@@ -1,6 +1,7 @@
 // web/src/vim.js
 import { $, esc, S, doc_, keyCaps, LH } from './state.js';
 import { vp, sizer, copyToClipboard, showToast } from './ui.js';
+import { lineAtY, lineTop } from './inline.js';
 import { render, paint, rowFor, placeCaret } from './renderer.js';
 import { moveCursor, moveCol, moveWord, caretToEdge, updateDomSelection, clearSelection, revealCaretX } from './cursor.js';
 import { updateStatus } from './status.js';
@@ -331,7 +332,7 @@ export function handleVimKeyDown(e) {
       if (!isNaN(count) && count > 0) {
         d.cur = Math.max(1, Math.min(d.total, count));
         d.col = 0;
-        const y = (d.cur - 1) * LH;
+        const y = lineTop(d, d.cur);
         vp.scrollTop = Math.max(0, y - LH * 3);
         render(); updateStatus();
       } else {
@@ -380,15 +381,15 @@ export function handleVimKeyDown(e) {
     e.preventDefault();
     if (e.key === 'z') {
       // zz: Center current line in viewport
-      vp.scrollTop = Math.max(0, (d.cur - 1) * LH - (vp.clientHeight - LH) / 2);
+      vp.scrollTop = Math.max(0, lineTop(d, d.cur) - (vp.clientHeight - LH) / 2);
       render(); updateStatus();
     } else if (e.key === 't') {
       // zt: Scroll current line to top of viewport
-      vp.scrollTop = Math.max(0, (d.cur - 1) * LH);
+      vp.scrollTop = Math.max(0, lineTop(d, d.cur));
       render(); updateStatus();
     } else if (e.key === 'b') {
       // zb: Scroll current line to bottom of viewport
-      vp.scrollTop = Math.max(0, (d.cur - 1) * LH - vp.clientHeight + LH * 2);
+      vp.scrollTop = Math.max(0, lineTop(d, d.cur) - vp.clientHeight + LH * 2);
       render(); updateStatus();
     }
     resetVimState();
@@ -467,7 +468,7 @@ export function handleVimKeyDown(e) {
       const targetLine = vimCount ? parseInt(vimCount, 10) : d.total;
       d.cur = Math.max(1, Math.min(d.total, targetLine));
       d.col = 0;
-      const y = (d.cur - 1) * LH;
+      const y = lineTop(d, d.cur);
       vp.scrollTop = Math.max(0, y - LH * 3);
       render(); updateStatus();
       if (isVisual) {
@@ -490,7 +491,7 @@ export function handleVimKeyDown(e) {
     }
     case 'H': {
       e.preventDefault();
-      const topL = Math.floor(vp.scrollTop / LH) + 1;
+      const topL = lineAtY(d, vp.scrollTop);
       d.cur = Math.max(1, Math.min(d.total, topL));
       render(); updateStatus();
       if (isVisual) { placeCaret(); updateDomSelection(); if (vimMode === 'VISUAL_LINE') ensureLineSelection(); }
@@ -499,7 +500,7 @@ export function handleVimKeyDown(e) {
     }
     case 'M': {
       e.preventDefault();
-      const midL = Math.floor((vp.scrollTop + vp.clientHeight / 2) / LH) + 1;
+      const midL = lineAtY(d, vp.scrollTop + vp.clientHeight / 2);
       d.cur = Math.max(1, Math.min(d.total, midL));
       render(); updateStatus();
       if (isVisual) { placeCaret(); updateDomSelection(); if (vimMode === 'VISUAL_LINE') ensureLineSelection(); }
@@ -508,7 +509,7 @@ export function handleVimKeyDown(e) {
     }
     case 'L': {
       e.preventDefault();
-      const botL = Math.floor((vp.scrollTop + vp.clientHeight - LH) / LH);
+      const botL = lineAtY(d, vp.scrollTop + vp.clientHeight - LH) - 1;
       d.cur = Math.max(1, Math.min(d.total, botL));
       render(); updateStatus();
       if (isVisual) { placeCaret(); updateDomSelection(); if (vimMode === 'VISUAL_LINE') ensureLineSelection(); }

@@ -1,5 +1,5 @@
 // web/src/grokview.js
-// The explained-diff view shared by PRGrok, CommitGrok and (later) CodeGrok: a
+// The explained-diff view shared by PRGrok and CommitGrok, and its toolbar, agent run and narration shared with CodeGrok: a
 // toolbar (view scope, layout, Diff / Explain Hunks / Explain visually / Narrate,
 // harness picker, voice), the diff with the agent's notes attached to files, hunks
 // and elements, Mermaid diagrams, and narration.
@@ -8,6 +8,10 @@
 // endpoints serve it) and hands the rest to createGrokView():
 //
 //   const view = createGrokView({ prefix: 'cg', ... });
+//
+// CodeGrok (codegrok.js) shares everything but the drawing: it passes `draw` and
+// `activate` (it draws into the editor, not into a stage of its own) and a toolbar
+// without the diff-only controls.
 //   view.mount(sectionEl);                 // once
 //   const seq = view.begin('Loading...');  // a subject was picked
 //   view.load(seq, { key, titleHtml, body, info, files, additions, deletions });
@@ -55,16 +59,12 @@ function prgMd(src) {
 
 /** The toolbar markup. Ids are `<prefix>-<name>`; classes are the shared prg-* ones. */
 function grokBarHTML(p, cfg) {
-  return `
-  <div class="prg-bar">
-    <div class="prg-row">
-      <span id="${p}-title" class="prg-title">${esc(cfg.name)}</span>
-      <span id="${p}-status" class="prg-status"></span>
-      <button id="${p}-thread" class="prg-btn" hidden title="Watch the agent work in the Agent bar">Show thread</button>
-      <button id="${p}-cancel" class="prg-btn" hidden>Cancel</button>
-      <button id="${p}-close" class="prg-btn" title="Back to the editor">Back to editor</button>
-    </div>
-    <div class="prg-row" id="${p}-controls" hidden>
+  const L = { plain: 'Diff', explain: 'Explain Hunks', visual: 'Explain visually', ...cfg.labels };
+  const T = {
+    plain: 'Plain diff', explain: 'Explain every hunk: what changed and why', visual: 'Explain with diagrams',
+    narrate: 'Turn the explanation into spoken talking points', ...cfg.tips,
+  };
+  const diffControls = cfg.diffControls === false ? '' : `
       <label class="prg-field">View
         <select id="${p}-scope" class="prg-select" title="Show every file, or one file at a time">
           <option value="all">${esc(cfg.allLabel)}</option>
@@ -76,11 +76,22 @@ function grokBarHTML(p, cfg) {
         <option value="split">Side by side</option>
         <option value="unified">Unified</option>
       </select>
-      <span class="prg-sep"></span>
-      <button id="${p}-diff" class="prg-btn prg-mode" data-mode="diff" title="Plain diff">Diff</button>
-      <button id="${p}-explain" class="prg-btn prg-mode" data-mode="explain" title="Explain every hunk: what changed and why">Explain Hunks</button>
-      <button id="${p}-visual" class="prg-btn prg-mode" data-mode="visual" title="Explain with diagrams">Explain visually</button>
-      <button id="${p}-narrate" class="prg-btn" title="Turn the explanation into spoken talking points">Narrate</button>
+      <span class="prg-sep"></span>`;
+  return `
+  <div class="prg-bar">
+    <div class="prg-row">
+      <span id="${p}-title" class="prg-title">${esc(cfg.name)}</span>
+      <span id="${p}-status" class="prg-status"></span>
+      <button id="${p}-thread" class="prg-btn" hidden title="Watch the agent work in the Agent bar">Show thread</button>
+      <button id="${p}-cancel" class="prg-btn" hidden>Cancel</button>
+      <button id="${p}-close" class="prg-btn" title="${esc(cfg.closeTip || 'Back to the editor')}">${esc(cfg.closeLabel || 'Back to editor')}</button>
+    </div>
+    <div class="prg-row" id="${p}-controls" hidden>
+      ${diffControls}
+      <button id="${p}-diff" class="prg-btn prg-mode" data-mode="diff" title="${esc(T.plain)}">${esc(L.plain)}</button>
+      <button id="${p}-explain" class="prg-btn prg-mode" data-mode="explain" title="${esc(T.explain)}">${esc(L.explain)}</button>
+      <button id="${p}-visual" class="prg-btn prg-mode" data-mode="visual" title="${esc(T.visual)}">${esc(L.visual)}</button>
+      <button id="${p}-narrate" class="prg-btn" title="${esc(T.narrate)}">Narrate</button>
       <button id="${p}-regen" class="prg-btn" title="Run the agent again for this view" disabled>&#8635; Regenerate</button>
       <span id="${p}-agent" class="prg-agent" title="Coding harness and model used for Explain and Narrate (the same selection as the Agent bar)">
         <select id="${p}-harness" class="agent-harness-select" title="Coding harness"></select>
@@ -104,7 +115,7 @@ function grokBarHTML(p, cfg) {
       <span id="${p}-voice-status" class="prg-status"></span>
     </div>
   </div>
-  <div id="${p}-stage" class="prg-stage" tabindex="-1"></div>`;
+  ${cfg.stage === false ? '' : `<div id="${p}-stage" class="prg-stage" tabindex="-1"></div>`}`;
 }
 
 /**
@@ -118,7 +129,11 @@ function grokBarHTML(p, cfg) {
  * @param {()=>void} cfg.onClose  the toolbar's "Back to the editor"
  */
 export function createGrokView(cfg) {
-  const $ = id => document.getElementById(`${cfg.prefix}-${id}`);
+  // An element a variant of the toolbar leaves out (CodeGrok has no stage, scope or
+  // layout) is an inert stand-in, so the shared code needs no case for each.
+  const spare = new Map();
+  const $ = id => document.getElementById(`${cfg.prefix}-${id}`)
+    || spare.get(id) || spare.set(id, document.createElement('div')).get(id);
   let root = null;
 
   const S = {
@@ -345,6 +360,10 @@ export function createGrokView(cfg) {
 
   async function prgDraw() {
     if (!S.open) return;
+    if (cfg.draw) {
+      await cfg.draw({ mode: S.mode, result: S.mode === 'diff' ? null : prgResult(S.mode), narr: S.narr, active: S.active, running: !!S.run });
+      return;
+    }
     const stage = $('stage');
     const keepTop = stage.scrollTop;
     stage.replaceChildren();
@@ -609,6 +628,7 @@ export function createGrokView(cfg) {
 
   function prgActivate(section) {
     S.active = section?.id || null;
+    if (cfg.activate) { cfg.activate(section); return; }
     for (const el of $('stage').querySelectorAll('.speaking')) el.classList.remove('speaking');
     if (!section) return;
     const el = [...$('stage').querySelectorAll('[data-sid]')].find(n => n.dataset.sid === section.id && !n.classList.contains('prg-pill'));
@@ -722,5 +742,10 @@ export function createGrokView(cfg) {
     if (!open) prgStopAll();
   }
 
-  return { mount, begin, load, fail, empty, setOpen, subjectKey: () => S.subject?.key ?? null, isRunning: () => !!S.run };
+  return {
+    mount, begin, load, fail, empty, setOpen,
+    // Builders for hosts that draw the notes themselves (CodeGrok).
+    noteEl: prgNote, diagramsEl: prgDiagrams, md: prgMd, playAt: id => S.player?.playAt(id), redraw: prgDraw,
+    subjectKey: () => S.subject?.key ?? null, isRunning: () => !!S.run,
+  };
 }

@@ -1,0 +1,26 @@
+{
+  "overall": "Retrying HTTP uploader: `Uploader` wraps a client and sends a file in chunks, and `backoff` decides how long to wait between attempts. Everything else in the package depends only on `Uploader.Upload`.",
+  "elements": [
+    {
+      "line": 12,
+      "end_line": 31,
+      "kind": "struct",
+      "name": "Uploader",
+      "summary": "Holds the HTTP client, the destination and the retry budget.\n\nIt exists so callers configure retries once instead of passing them to every call."
+    },
+    {
+      "line": 41,
+      "end_line": 78,
+      "kind": "method",
+      "name": "Upload",
+      "summary": "1. Splits the file into `chunkSize` pieces.\n2. Sends each piece, retrying a failed piece up to `maxRetries` times with `backoff` between tries.\n3. Returns the last error if a piece never succeeds.\n\nRetrying per chunk rather than per file means a flaky connection never restarts a large upload."
+    },
+    {
+      "line": 84,
+      "end_line": 92,
+      "kind": "function",
+      "name": "backoff",
+      "summary": "Exponential delay with jitter, capped at 30 seconds.\n\nThe jitter stops many clients that failed together from retrying together."
+    }
+  ]
+}

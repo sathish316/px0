@@ -3237,3 +3237,23 @@ body.commitgrok-active #side > *:not(#commitgrok-panel):not(.panel-head):not(.si
 .cg-ref-head { background: var(--accent); border-color: var(--accent); color: var(--on-accent, var(--bg)); }
 .cg-ref-branch { color: var(--gi, #4caf7a); }
 .cg-ref-tag { color: var(--accent-fg); }
+
+/* CodeGrok: the control bar above the editor, and the notes and diagrams inline between rows.
+   web/src/codegrok.js, web/src/inline.js */
+#codegrokbar { flex: none; }
+#codegrokbar[hidden], body.prgrok-active #codegrokbar, body.commitgrok-active #codegrokbar { display: none; }
+.cg-measure { position: absolute; left: -99999px; top: 0; visibility: hidden; pointer-events: none; }
+.cg-inline {
+  position: sticky; left: 0; width: var(--cg-w, 100%); box-sizing: border-box; z-index: 1;
+  padding: 6px 18px 8px calc(var(--gw, 3) * 1ch + 34px);
+  background: var(--bg2); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line);
+  font: 12.5px/1.5 var(--ui, system-ui, sans-serif); white-space: normal; tab-size: initial;
+  cursor: auto; user-select: text; color: var(--fg);
+}
+.cg-block .prg-note { margin: 4px 0; }
+.cg-block .prg-note-label { text-transform: none; font-size: 10.5px; }
+.cg-note-overall { border-left-color: var(--accent-fg); }
+.cg-block .prg-diagrams { margin: 6px 0 4px; }
+.cg-block .prg-diagram { background: var(--bg); }
+.cg-block .md-mermaid { max-height: 70vh; }
+.cg-block .md-mermaid-zoom[aria-label="Full screen"], .cg-block .md-mermaid-zoom[aria-label^="Exit full screen"] { display: none; } /* a fixed overlay cannot leave the transformed rows */

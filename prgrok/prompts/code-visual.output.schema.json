@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "CodeGrok visual output",
+  "type": "object",
+  "required": ["overall", "elements", "diagrams"],
+  "definitions": {
+    "diagram": {
+      "type": "object",
+      "required": ["type", "title", "mermaid", "explanation"],
+      "properties": {
+        "type": { "enum": ["flowchart", "sequence", "class", "er", "state", "architecture"] },
+        "title": { "type": "string" },
+        "mermaid": { "type": "string", "description": "valid Mermaid, no code fences" },
+        "explanation": { "type": "string", "description": "within limits.design words" }
+      }
+    }
+  },
+  "properties": {
+    "overall": { "type": "string", "description": "what the file is for, within limits.overall words" },
+    "elements": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["line", "end_line", "kind", "name", "summary"],
+        "properties": {
+          "line": { "type": "integer" },
+          "end_line": { "type": "integer" },
+          "kind": { "type": "string" },
+          "name": { "type": "string" },
+          "summary": { "type": "string", "description": "brief WHAT + WHY, within limits.element words" },
+          "diagrams": { "type": "array", "items": { "$ref": "#/definitions/diagram" } }
+        }
+      }
+    },
+    "diagrams": { "type": "array", "items": { "$ref": "#/definitions/diagram" }, "description": "whole-file diagrams, possibly none" }
+  }
+}

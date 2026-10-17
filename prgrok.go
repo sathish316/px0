@@ -616,7 +616,18 @@ func prgRenderPrompt(action string, input map[string]any, outputPath string) (st
 	if err != nil {
 		return "", err
 	}
-	in, err := json.MarshalIndent(input, "", "  ")
+	// A code listing is placed in the prompt as it is, not escaped inside the JSON.
+	code, _ := input["code"].(string)
+	shown := input
+	if code != "" {
+		shown = make(map[string]any, len(input))
+		for k, v := range input {
+			if k != "code" {
+				shown[k] = v
+			}
+		}
+	}
+	in, err := json.MarshalIndent(shown, "", "  ")
 	if err != nil {
 		return "", err
 	}
@@ -627,6 +638,7 @@ func prgRenderPrompt(action string, input map[string]any, outputPath string) (st
 		"{{output_schema}}", strings.TrimSpace(schema),
 		"{{output_example}}", strings.TrimSpace(example),
 		"{{source}}", src,
+		"{{code}}", code,
 		"{{output_path}}", outputPath,
 	).Replace(tmpl), nil
 }
@@ -674,11 +686,13 @@ type prgSection struct {
 }
 
 type prgElement struct {
-	ID      string `json:"id"`
-	Line    int    `json:"line"`
-	Kind    string `json:"kind,omitempty"`
-	Name    string `json:"name,omitempty"`
-	Summary string `json:"summary"`
+	ID       string       `json:"id"`
+	Line     int          `json:"line"`
+	EndLine  int          `json:"endLine,omitempty"` // CodeGrok: where the element ends
+	Kind     string       `json:"kind,omitempty"`
+	Name     string       `json:"name,omitempty"`
+	Summary  string       `json:"summary"`
+	Diagrams []prgDiagram `json:"diagrams,omitempty"` // CodeGrok visual: this element's own diagrams
 }
 
 type prgHunkNote struct {
@@ -706,12 +720,14 @@ type prgResult struct {
 	Action   string        `json:"action"`
 	Source   string        `json:"source,omitempty"` // narrate: explain or visual
 	Number   int           `json:"number"`
-	Ref      string        `json:"ref,omitempty"` // CommitGrok: the commit
+	Ref      string        `json:"ref,omitempty"`  // CommitGrok: the commit
+	Path     string        `json:"path,omitempty"` // CodeGrok: the file
 	Harness  string        `json:"harness"`
 	Model    string        `json:"model,omitempty"`
 	At       string        `json:"cachedAt"`
 	Overall  string        `json:"overall,omitempty"`
 	Files    []prgFileNote `json:"files,omitempty"`
+	Elements []prgElement  `json:"elements,omitempty"` // CodeGrok: notes by code element, in file order
 	Diagrams []prgDiagram  `json:"diagrams,omitempty"`
 	Sections []prgSection  `json:"sections,omitempty"` // narrate
 	Minutes  int           `json:"minutes,omitempty"`
@@ -854,23 +870,30 @@ func prgNormalize(action string, data []byte, files []prgFile) (*prgResult, erro
 	if action == "visual" {
 		types := map[string]bool{"er": true, "sequence": true, "architecture": true, "state": true, "flowchart": true}
 		for _, d := range raw.Diagrams {
-			m := prgCleanMermaid(d.Mermaid)
-			if m == "" {
-				continue
+			if dg, ok := prgMakeDiagram(fmt.Sprintf("d%d", len(res.Diagrams)), types, d.Type, d.Title, d.Before, d.Mermaid, d.Explanation); ok {
+				res.Diagrams = append(res.Diagrams, dg)
 			}
-			t := strings.ToLower(strings.TrimSpace(d.Type))
-			if !types[t] {
-				t = "flowchart"
-			}
-			dg := prgDiagram{ID: fmt.Sprintf("d%d", len(res.Diagrams)), Type: t, Title: strings.TrimSpace(d.Title),
-				Mermaid: m, Explanation: strings.TrimSpace(d.Explanation)}
-			if t == "architecture" {
-				dg.Before = prgCleanMermaid(d.Before)
-			}
-			res.Diagrams = append(res.Diagrams, dg)
 		}
 	}
 	return res, nil
+}
+
+// prgMakeDiagram cleans one agent diagram. It reports false when there is no
+// Mermaid to draw; an unknown type is drawn as a flowchart.
+func prgMakeDiagram(id string, types map[string]bool, typ, title, before, mermaid, explanation string) (prgDiagram, bool) {
+	m := prgCleanMermaid(mermaid)
+	if m == "" {
+		return prgDiagram{}, false
+	}
+	t := strings.ToLower(strings.TrimSpace(typ))
+	if !types[t] {
+		t = "flowchart"
+	}
+	dg := prgDiagram{ID: id, Type: t, Title: strings.TrimSpace(title), Mermaid: m, Explanation: strings.TrimSpace(explanation)}
+	if t == "architecture" {
+		dg.Before = prgCleanMermaid(before)
+	}
+	return dg, true
 }
 
 // prgSections flattens an explain or visual result into the narration input.
@@ -893,6 +916,12 @@ func prgSections(src *prgResult, files []prgFile) []prgSection {
 			for _, e := range h.Elements {
 				add(e.ID, "element", paths[f.ID]+" · "+prgFirst(e.Name, e.ID), e.Summary)
 			}
+		}
+	}
+	for _, e := range src.Elements {
+		add(e.ID, "element", strings.TrimSpace(e.Kind+" "+prgFirst(e.Name, e.ID)), e.Summary)
+		for _, d := range e.Diagrams {
+			add(d.ID, "diagram", prgFirst(d.Title, d.ID), d.Explanation)
 		}
 	}
 	for _, d := range src.Diagrams {
@@ -985,8 +1014,8 @@ const prgWorkDirName = ".px0-prgrok"
 
 func prgOutputPath(root string, q prgRequest) string {
 	tag := "pr" + strconv.Itoa(q.Number)
-	if q.Ref != "" {
-		tag = prgSafe(q.Ref)
+	if q.Ref != "" || q.Path != "" {
+		tag = prgSafe(prgFirst(q.Ref, filepath.Base(q.Path)))
 		if len(tag) > 12 {
 			tag = tag[:12]
 		}
@@ -1030,6 +1059,7 @@ func prgCacheWrite(path string, r *prgResult) {
 type prgRequest struct {
 	Number  int    `json:"number"`  // PRGrok: the pull request
 	Ref     string `json:"ref"`     // CommitGrok: the full commit sha
+	Path    string `json:"path"`    // CodeGrok: the file, relative to the project
 	Action  string `json:"action"`  // explain, visual, narrate. Always the whole PR.
 	Source  string `json:"source"`  // narrate: explain or visual
 	Minutes int    `json:"minutes"` // narrate
@@ -1039,15 +1069,16 @@ type prgRequest struct {
 // prgJob remembers what a thread was asked, so the watcher that sees its turn
 // finish can parse and store the result exactly once.
 type prgJob struct {
-	req      prgRequest
-	files    []prgFile // the files the agent was shown
-	sections []prgSection
-	cache    string // final result file
-	pending  string // where the agent writes its JSON (in the project)
-	raw      string // what the agent produced, kept for error reports
-	result   *prgResult
-	err      string
-	done     bool
+	req       prgRequest
+	files     []prgFile // the files the agent was shown
+	sections  []prgSection
+	normalize func(action string, data []byte) (*prgResult, error) // nil: a diff's explain/visual
+	cache     string                                               // final result file
+	pending   string                                               // where the agent writes its JSON (in the project)
+	raw       string                                               // what the agent produced, kept for error reports
+	result    *prgResult
+	err       string
+	done      bool
 }
 
 type prgState struct {
@@ -1180,6 +1211,12 @@ type grokSubject struct {
 	Base  map[string]any          // header fields of the prompt input
 	Files []prgFile               // what the agent is shown; ids are the contract
 	Cache func(prgRequest) string // the saved result's path for a request
+
+	// Optional. A subject that is not a diff (a code file) supplies its own prompt
+	// names, prompt input and result validation; the rest of the engine is the same.
+	Prompt    func(action string) string // prompt file basename for an action; default: the action
+	Input     func() map[string]any      // explain/visual prompt input; default: Base plus the files' diff
+	Normalize func(action string, data []byte) (*prgResult, error)
 }
 
 // grokResolver finds the subject a request is about. On failure it returns the
@@ -1188,7 +1225,7 @@ type grokResolver func(ctx context.Context, q prgRequest) (*grokSubject, int, er
 
 func grokQuery(r *http.Request) prgRequest {
 	qs := r.URL.Query()
-	q := prgRequest{Action: qs.Get("action"), Source: qs.Get("source"), Ref: qs.Get("ref")}
+	q := prgRequest{Action: qs.Get("action"), Source: qs.Get("source"), Ref: qs.Get("ref"), Path: qs.Get("path")}
 	q.Number, _ = strconv.Atoi(qs.Get("number"))
 	q.Minutes, _ = strconv.Atoi(qs.Get("minutes"))
 	return q
@@ -1287,7 +1324,7 @@ func (s *Server) grokRun(w http.ResponseWriter, r *http.Request, root string, re
 	var input map[string]any
 	var sections []prgSection
 	if q.Action == "narrate" {
-		src := prgCacheRead(subj.Cache(prgRequest{Number: q.Number, Ref: q.Ref, Action: q.Source}))
+		src := prgCacheRead(subj.Cache(prgRequest{Number: q.Number, Ref: q.Ref, Path: q.Path, Action: q.Source}))
 		if src == nil {
 			fail(w, http.StatusConflict, "Run Explain Hunks or Explain visually first: there is nothing to narrate yet.")
 			return
@@ -1302,14 +1339,22 @@ func (s *Server) grokRun(w http.ResponseWriter, r *http.Request, root string, re
 			"budget_words": q.Minutes * prgWordsPerMin, "sections": sections,
 		}
 	} else {
-		input = grokExplainInput(subj.Base, files)
+		if subj.Input != nil {
+			input = subj.Input()
+		} else {
+			input = grokExplainInput(subj.Base, files)
+		}
 	}
 	pending := prgOutputPath(root, q)
 	if err := os.MkdirAll(filepath.Dir(pending), 0o755); err != nil {
 		fail(w, http.StatusInternalServerError, "cannot create "+filepath.Dir(pending)+": "+err.Error())
 		return
 	}
-	prompt, err := prgRenderPrompt(q.Action, input, pending)
+	promptName := q.Action
+	if subj.Prompt != nil {
+		promptName = subj.Prompt(q.Action)
+	}
+	prompt, err := prgRenderPrompt(promptName, input, pending)
 	if err != nil {
 		prgDiscard(pending)
 		fail(w, http.StatusInternalServerError, err.Error())
@@ -1322,7 +1367,7 @@ func (s *Server) grokRun(w http.ResponseWriter, r *http.Request, root string, re
 		fail(w, threadStatus(err), err.Error())
 		return
 	}
-	pj := &prgJob{req: q, files: files, sections: sections, cache: cache, pending: pending}
+	pj := &prgJob{req: q, files: files, sections: sections, cache: cache, pending: pending, normalize: subj.Normalize}
 	s.prg.mu.Lock()
 	if s.prg.jobs == nil {
 		s.prg.jobs = map[string]*prgJob{}
@@ -1425,12 +1470,16 @@ func (s *Server) prgFinish(pj *prgJob, out prgOutcome) (*prgResult, string) {
 	if pj.req.Action == "narrate" {
 		res, err = prgNormalizeNarrate(data, pj.sections)
 	} else {
-		res, err = prgNormalize(pj.req.Action, data, pj.files)
+		if pj.normalize != nil {
+			res, err = pj.normalize(pj.req.Action, data)
+		} else {
+			res, err = prgNormalize(pj.req.Action, data, pj.files)
+		}
 	}
 	if err != nil {
 		return nil, err.Error()
 	}
-	res.Action, res.Source, res.Number, res.Ref = pj.req.Action, pj.req.Source, pj.req.Number, pj.req.Ref
+	res.Action, res.Source, res.Number, res.Ref, res.Path = pj.req.Action, pj.req.Source, pj.req.Number, pj.req.Ref, pj.req.Path
 	res.Minutes = 0
 	if pj.req.Action == "narrate" {
 		res.Minutes = pj.req.Minutes

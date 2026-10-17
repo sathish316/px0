@@ -2,6 +2,7 @@
 import { $, S, doc_, api, debounce, LH } from './state.js';
 import { on } from './bus.js';
 import { vp } from './ui.js';
+import { lineTop } from './inline.js';
 import { render, paint } from './renderer.js';
 import { centerLine } from './tabs.js';
 import { updateStatus } from './status.js';
@@ -94,7 +95,7 @@ export function jumpToHit(i) {
   }
   const h = S.find.hits[S.find.active];
   d.cur = h.line;
-  const y = (h.line - 1) * LH;
+  const y = lineTop(d, h.line);
   if (y < vp.scrollTop + LH * 2 || y > vp.scrollTop + vp.clientHeight - LH * 3) centerLine(h.line);
   $('#find-count').textContent = (S.find.active + 1) + ' / ' + n;
   render(); updateStatus();

@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "CodeGrok visual input",
+  "type": "object",
+  "required": ["kind", "path", "total_lines", "limits", "candidates"],
+  "properties": {
+    "kind": { "const": "code file" },
+    "repo": { "type": "string", "description": "owner/repo, or the project folder" },
+    "path": { "type": "string", "description": "path of the file, relative to the project" },
+    "language": { "type": "string" },
+    "total_lines": { "type": "integer" },
+    "truncated": { "type": "boolean", "description": "true when the numbered source below was cut short" },
+    "limits": {
+      "type": "object",
+      "required": ["overall", "element", "max_elements"],
+      "properties": {
+        "overall": { "type": "integer", "description": "max words, overall summary" },
+        "element": { "type": "integer", "description": "max words per element note" },
+        "design": { "type": "integer", "description": "max words per diagram explanation" },
+        "max_elements": { "type": "integer" }
+      }
+    },
+    "candidates": {
+      "type": "array",
+      "description": "approximate outline: hints, not a limit",
+      "items": {
+        "type": "object",
+        "required": ["line", "end_line", "kind", "name"],
+        "properties": {
+          "line": { "type": "integer" },
+          "end_line": { "type": "integer" },
+          "kind": { "type": "string" },
+          "name": { "type": "string" },
+          "depth": { "type": "integer", "description": "nesting, 0 for top level" }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "overall": "Retrying HTTP uploader: `Upload` sends a file chunk by chunk, retrying each chunk with exponential backoff.",
+  "elements": [
+    {
+      "line": 41,
+      "end_line": 78,
+      "kind": "method",
+      "name": "Upload",
+      "summary": "Sends each chunk, retrying a failed chunk up to `maxRetries` times, so a flaky connection never restarts a large upload.",
+      "diagrams": [
+        {
+          "type": "flowchart",
+          "title": "Upload retry loop",
+          "mermaid": "flowchart TD\n  A[Next chunk] --> B[Send]\n  B -->|ok| C{More chunks}\n  B -->|error| D{Retries left}\n  D -->|yes| E[Wait backoff]\n  E --> B\n  D -->|no| F[Return last error]\n  C -->|yes| A\n  C -->|no| G[Done]\n  classDef bad fill:#fee2e2,stroke:#dc2626\n  class F bad",
+          "explanation": "A failed chunk loops through the backoff wait until the retry budget runs out (red), then the call fails; success moves on to the next chunk."
+        }
+      ]
+    },
+    {
+      "line": 84,
+      "end_line": 92,
+      "kind": "function",
+      "name": "backoff",
+      "summary": "Exponential delay with jitter, capped at 30 seconds, so clients that failed together do not retry together.",
+      "diagrams": []
+    }
+  ],
+  "diagrams": []
+}

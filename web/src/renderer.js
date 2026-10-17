@@ -1,6 +1,7 @@
 // web/src/renderer.js
 import { $, S, doc_, api, esc, LH, CHUNK, OVERSCAN } from './state.js';
 import { vp, sizer, rowsEl, editor } from './ui.js';
+import { blockAt, hasInline, inlineTotal, lineAtY, rowTop, setInlineResizeHandler } from './inline.js';
 
 export function measure() {
   const m = $('#measure');
@@ -15,7 +16,8 @@ export function layout() {
   editor.style.setProperty('--gw', digits);
   const gutter = digits * S.chW + 30;
   const w = S.wrap ? vp.clientWidth : Math.max(vp.clientWidth, gutter + (d.maxCols + 4) * S.chW);
-  sizer.style.height = (d.total * LH + Math.max(120, vp.clientHeight * 0.5)) + 'px';
+  sizer.style.height = (d.total * LH + inlineTotal(d) + Math.max(120, vp.clientHeight * 0.5)) + 'px';
+  editor.style.setProperty('--cg-w', vp.clientWidth + 'px');
   sizer.style.width = w + 'px';
   rowsEl.style.width = w + 'px';
 }
@@ -65,7 +67,7 @@ export function paint() {
   const d = doc_();
   if (!d) { const c = $('#caret'); if (c) c.hidden = true; return; }
   const top = vp.scrollTop;
-  const first = Math.max(0, Math.floor(top / LH) - OVERSCAN);
+  const first = Math.max(0, lineAtY(d, top) - 1 - OVERSCAN);
   const count = Math.ceil(vp.clientHeight / LH) + OVERSCAN * 2;
   const last = Math.min(d.total, first + count);
   ensureChunks(d, first, last);
@@ -85,12 +87,16 @@ export function paint() {
       if (m) gc += m === 'add' ? ' gut-add' : ' gut-mod';
       if (gut.dels.has(n)) rc += ' gut-del';
     }
+    if (blockAt(d, n)) html += '<div class="cg-slot" data-slot="' + n + '"></div>';
     html += '<div class="' + rc + '" data-l="' + n + '">' +
       '<div class="' + gc + '"><span class="line-btn" role="button" data-l="' + n + '" title="Thread and line actions">Edit</span>' + n + '</div><div class="c">' + (body === undefined ? '' : body) + '</div></div>';
   }
   const sel = saveSelection();
-  rowsEl.style.transform = 'translateY(' + (first * LH) + 'px)';
+  rowsEl.style.transform = 'translateY(' + rowTop(d, first + 1) + 'px)';
   rowsEl.innerHTML = html;
+  if (hasInline(d)) {
+    for (const slot of rowsEl.querySelectorAll(':scope > .cg-slot')) slot.replaceWith(blockAt(d, +slot.dataset.slot).el);
+  }
   rowsEl.classList.toggle('all', S.selAll === d);
   decorate(first, last);
   if (sel) restoreSelection(sel);
@@ -331,6 +337,7 @@ export function refineChunk(d, c, delay = 800, tries = 0) {
 }
 
 export function initRenderer() {
+  setInlineResizeHandler(() => { layout(); render(); });
   vp.addEventListener('scroll', render, { passive: true });
   new ResizeObserver(() => { layout(); render(); }).observe(editor);
 }

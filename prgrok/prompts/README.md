@@ -70,6 +70,15 @@ A merge commit is explained against its first parent. A new subject (a code
 file, say) only has to build a `grokSubject` in Go (kind, header fields, files
 and hunks, cache path) and reuse `grokResult`/`grokRun`; the prompts need no change.
 
+## CodeGrok has its own explain prompts
+
+CodeGrok (codegrok.go) explains one file by code element, so it has its own
+`code-explain` and `code-visual` prompts (output: `overall` plus `elements` with
+`line`, `end_line`, `kind`, `name`, `summary`, and for `code-visual` per-element
+`diagrams`). The listing is placed in the prompt as `{{code}}`, not inside the
+input JSON. Narrate is shared: the result's elements and their diagrams become
+its sections. Results live under `~/.px0/cache/data/codegrok/<repo>/<file>/<content hash>/`.
+
 ## Always the whole PR
 
 Every action covers the **entire PR**, whatever the view (entire PR or one file
