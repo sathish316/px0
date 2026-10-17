@@ -711,11 +711,11 @@ export function newThread(info) {
   thrEl.input.focus();
 }
 
-/* Opens a workspace draft with `message` already in the composer, and stops
+/* Opens a draft (anchored to info's range when given, else the workspace) with `message` already in the composer, and stops
    there: nothing runs until the user picks a harness and model and presses Send. */
-export function draftThread(message) {
+export function draftThread(message, info) {
   if (!thr.avail) { showToast('!', 'Threads need a coding harness: run px0 without -no-agent'); return false; }
-  newThread();
+  newThread(info);
   thrEl.input.value = message;
   thrEl.input.dispatchEvent(new Event('input'));
   thrEl.input.scrollTop = 0;

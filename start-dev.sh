@@ -7,5 +7,6 @@ set -eu
 HERE=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
 START=$(pwd)
 cd "$HERE"
+sh "$HERE/scripts/seed-catalog.sh"
 [ $# -gt 0 ] || set -- "$START"
 exec node scripts/dev.js "$@"

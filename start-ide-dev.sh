@@ -7,6 +7,7 @@ set -eu
 HERE=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
 START=$(pwd)
 cd "$HERE"
+sh "$HERE/scripts/seed-catalog.sh"
 [ -d electron/node_modules/electron ] || (cd electron && npm install)
 [ $# -gt 0 ] || set -- "$START"
 exec node scripts/dev.js --electron "$@"

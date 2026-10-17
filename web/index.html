@@ -470,8 +470,14 @@
         <button class="inspector-tab" data-itab="symbols" title="View file symbols outline">Symbols</button>
         <button class="inspector-tab" data-itab="calls" title="Trace callers and callees ({Alt+Shift+H})">Calls</button>
         <button class="inspector-tab" data-itab="search" title="Search text across workspace ({Mod+Shift+F})">Search</button>
+        <button class="inspector-tab" data-itab="refactor" id="tab-refactor" title="Start an agent thread that applies a refactoring strategy from your catalog">Refactor</button>
       </div>
       <div class="inspector-head-actions">
+        <!-- Tabs that do not fit are listed here (inspector.js) -->
+        <div class="inspector-more-wrap">
+          <button id="inspector-more" class="mini" title="More features" aria-haspopup="menu" aria-expanded="false" hidden>&raquo;</button>
+          <div id="inspector-more-menu" class="inspector-more-menu" role="menu" hidden></div>
+        </div>
         <button id="btn-close-right" class="mini" title="Close inspector (Esc)">&#10005;</button>
       </div>
     </header>
@@ -611,6 +617,18 @@
           </div>
         </div>
       </div>
+    </section>
+    <!-- Right Pane 6: Refactor. A two-level catalog (~/.px0/data/catalog/RefactorCatalog.md);
+         picking a strategy opens an unsent thread. web/src/refactor.js owns it. -->
+    <section class="inspector-pane" id="pane-right-refactor">
+      <div class="inspector-bar">
+        <span class="inspector-sym-title" id="rf-target" title="What a strategy will be applied to">-</span>
+        <span class="rf-actions">
+          <button id="rf-edit" class="mini" title="Open the catalog in your editor" aria-label="Open catalog in editor"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>
+          <button id="rf-refresh" class="mini" title="Reload the catalog" aria-label="Reload catalog"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7"/><polyline points="21 3 21 9 15 9"/></svg></button>
+        </span>
+      </div>
+      <div class="panel-body" id="rf-list"></div>
     </section>
   </aside>
 </div>

@@ -37,12 +37,54 @@ export function setRightInspectorTab(tab) {
   $('#pane-right-calls')?.classList.toggle('active', tab === 'calls');
   $('#pane-right-search')?.classList.toggle('active', tab === 'search');
   $('#pane-right-threads')?.classList.toggle('active', tab === 'threads');
+  $('#pane-right-refactor')?.classList.toggle('active', tab === 'refactor');
+  if (tab === 'refactor') emit('refactor:shown');
+  fitInspectorTabs();
   if (tab === 'threads') emit('threads:shown');
   if (tab === 'symbols') {
     loadOutline();
     $('#right-symbols-filter')?.focus();
   }
   if (tab === 'search') $('#q')?.focus();
+}
+
+/* Tabs that do not fit the header move into the » menu, last tab first. */
+export function fitInspectorTabs() {
+  const box = $('.inspector-tabs'), more = $('#inspector-more'), menu = $('#inspector-more-menu');
+  if (!box || !more || !menu) return;
+  const tabs = Array.from(box.querySelectorAll('.inspector-tab')).filter(b => !b.hidden);
+  tabs.forEach(b => b.classList.remove('tab-overflow'));
+  // Tabs that run past the strip's right edge. Measured against the strip itself,
+  // since the tabs' offsetParent is not it.
+  const overflowing = () => {
+    const edge = box.getBoundingClientRect().right + 0.5;
+    return tabs.filter(b => b.getBoundingClientRect().right > edge);
+  };
+  more.hidden = true; // the » button costs room, so only claim it when something really overflows
+  let over = overflowing();
+  if (over.length) {
+    more.hidden = false;
+    over = overflowing();
+  }
+  over.forEach(b => b.classList.add('tab-overflow'));
+  more.classList.toggle('active', over.some(b => b.classList.contains('active')));
+  menu.innerHTML = '';
+  for (const b of over) {
+    const item = document.createElement('button');
+    item.type = 'button';
+    item.role = 'menuitem';
+    item.className = 'inspector-more-item' + (b.classList.contains('active') ? ' active' : '');
+    item.dataset.itab = b.dataset.itab;
+    item.textContent = b.firstChild?.textContent?.trim() || b.dataset.itab;
+    menu.appendChild(item);
+  }
+  if (!over.length) closeMoreMenu();
+}
+
+function closeMoreMenu() {
+  const menu = $('#inspector-more-menu'), more = $('#inspector-more');
+  if (menu) menu.hidden = true;
+  more?.setAttribute('aria-expanded', 'false');
 }
 
 export function renderRightResults(word, hits, server, isExact) {
@@ -134,6 +176,26 @@ export function initInspector() {
   $$('.inspector-tab').forEach(btn => btn.addEventListener('click', () => {
     setRightInspectorTab(btn.dataset.itab);
   }));
+
+  const more = $('#inspector-more'), moreMenu = $('#inspector-more-menu');
+  more?.addEventListener('click', e => {
+    e.stopPropagation();
+    moreMenu.hidden = !moreMenu.hidden;
+    more.setAttribute('aria-expanded', String(!moreMenu.hidden));
+  });
+  moreMenu?.addEventListener('click', e => {
+    const item = e.target.closest('[data-itab]');
+    if (!item) return;
+    closeMoreMenu();
+    setRightInspectorTab(item.dataset.itab);
+  });
+  document.addEventListener('click', closeMoreMenu);
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && moreMenu && !moreMenu.hidden) closeMoreMenu(); });
+  const rs = $('#right-side');
+  if (rs && typeof ResizeObserver !== 'undefined') new ResizeObserver(fitInspectorTabs).observe(rs);
+  const tabsBox = $('.inspector-tabs');
+  if (tabsBox) new MutationObserver(fitInspectorTabs).observe(tabsBox, { attributes: true, attributeFilter: ['hidden'], subtree: true });
+  fitInspectorTabs();
 
   $('#btn-close-right')?.addEventListener('click', hideRightInspector);
   $('#btn-open-right')?.addEventListener('click', () => showRightInspector());
