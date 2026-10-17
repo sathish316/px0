@@ -11,6 +11,8 @@ The **Refactor** tab in the right inspector lists refactoring strategies from a 
 
 Strategies with placeholders such as `{max_lines:40}` show a text box with the default filled in. Edit it before clicking the strategy; click again to rebuild the draft after changing a value.
 
+The filter box at the top narrows the list as you type. Every space-separated word must match the strategy or its category, by letters in order for names and summaries or by exact text for the prompt. A category name alone keeps that whole category.
+
 Use the pencil icon to open the catalog in your editor and the reload icon to re-read it after editing. When the tabs do not fit the header, the extra ones move into the `»` menu.
 
 ## The catalog

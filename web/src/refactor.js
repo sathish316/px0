@@ -8,6 +8,7 @@ import { on } from './bus.js';
 import { showToast } from './ui.js';
 import { getSelectedRangeInfo } from './selbar.js';
 import { draftThread } from './thread.js';
+import { filterCatalog } from './refactor-filter.js';
 
 const PLACEHOLDER = /\{(\w+):([^}]*)\}/g;
 const PREVIEW_CHARS = 110;
@@ -15,6 +16,8 @@ const PREVIEW_CHARS = 110;
 const rf = {
   cats: [],
   loaded: false,
+  query: '',
+  edits: new Map(), // placeholder values typed by the user, kept across redraws: 'id|name' -> value
   selected: null, // strategy id of the checked radio
   held: null,     // the editor selection as it was before the pane took focus
 };
@@ -61,12 +64,18 @@ function drawTarget() {
 function drawList() {
   const list = $('#rf-list');
   if (!list) return;
+  list.querySelectorAll('.rf-param-in').forEach(i => rf.edits.set(i.closest('.rf-item').dataset.id + '|' + i.dataset.name, i.value));
   if (!rf.cats.length) {
     list.innerHTML = '<div class="hint">No strategies yet. Use the pencil to edit the catalog, then reload.</div>';
     return;
   }
+  const shown = filterCatalog(rf.cats, rf.query);
+  if (!shown.length) {
+    list.innerHTML = '<div class="hint">No strategy matches "<b>' + esc(rf.query) + '</b>".</div>';
+    return;
+  }
   let html = '';
-  for (const c of rf.cats) {
+  for (const c of shown) {
     html += '<div class="rf-cat">' + esc(c.name) + '</div>';
     for (const s of c.strategies) {
       const id = esc(s.id);
@@ -80,7 +89,7 @@ function drawList() {
         html += '<div class="rf-params">';
         for (const p of phs) {
           html += '<label class="rf-param"><span>' + esc(p.name.replace(/_/g, ' ')) + '</span>' +
-            '<input type="text" class="rf-param-in" data-name="' + esc(p.name) + '" value="' + esc(p.def) + '" spellcheck="false"></label>';
+            '<input type="text" class="rf-param-in" data-name="' + esc(p.name) + '" value="' + esc(rf.edits.get(s.id + '|' + p.name) ?? p.def) + '" spellcheck="false"></label>';
         }
         html += '</div>';
       }
@@ -130,7 +139,7 @@ export function initRefactor() {
   if (paneActive()) load();
 
   document.addEventListener('selectionchange', () => {
-    if (root.contains(document.activeElement) && document.activeElement.tagName === 'INPUT' && document.activeElement.type === 'text') return;
+    if (root.contains(document.activeElement) && document.activeElement.tagName === 'INPUT' && document.activeElement.type !== 'radio') return;
     if (!paneActive()) { rf.held = null; return; }
     rf.held = getSelectedRangeInfo();
     drawTarget();
@@ -138,15 +147,16 @@ export function initRefactor() {
 
   // Keep the editor selection alive while the pane is clicked; text boxes still take focus.
   root.addEventListener('mousedown', e => {
-    if (!e.target.closest('input[type="text"]')) e.preventDefault();
+    if (!e.target.closest('input[type="text"], input[type="search"]')) e.preventDefault();
   });
 
   root.addEventListener('click', e => {
-    if (e.target.closest('input[type="text"]')) return;
+    if (e.target.closest('input[type="text"], input[type="search"]')) return;
     const item = e.target.closest('.rf-item');
     if (item) startRefactor(item.dataset.id, item);
   });
 
+  $('#rf-q')?.addEventListener('input', e => { rf.query = e.target.value; drawList(); });
   $('#rf-refresh')?.addEventListener('click', () => loadCatalog(true));
   $('#rf-edit')?.addEventListener('click', async () => {
     try {

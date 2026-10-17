@@ -3300,3 +3300,9 @@ body.commitgrok-active #side > *:not(#commitgrok-panel):not(.panel-head):not(.si
   color: var(--fg); background: var(--bg); border: 1px solid var(--line); border-radius: var(--r);
 }
 .rf-param-in:focus { border-color: var(--accent); outline: none; }
+.rf-search { padding: 6px 12px; border-bottom: 1px solid var(--line); }
+.rf-search input {
+  width: 100%; box-sizing: border-box; font-size: 12px; padding: 4px 7px;
+  color: var(--fg); background: var(--bg); border: 1px solid var(--line); border-radius: var(--r);
+}
+.rf-search input:focus { border-color: var(--accent); outline: none; }
