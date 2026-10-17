@@ -30,7 +30,7 @@ Each of these is **one run of a coding harness**, for the **whole PR** whichever
 
 ## Narration and voices
 
-Narrate shows a voice row: minutes, accent, gender, voice, speed, **Download**, **Try**, and play, pause, previous, next and stop. Speech is generated in your browser with [Kokoro](https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX). The first **Download** (or first Play) fetches the 82M-parameter model (about 80 MB) and the browser caches it. Each narrated note gets a **speak** pill that plays just that note, and the note being spoken is highlighted.
+Narrate shows a voice row: minutes, accent, gender, voice, speed, **Download**, **Try**, and play, pause, previous, next and stop. Speech is generated in your browser with [Kokoro](https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX). The first **Download** (or first Play) fetches the 82M-parameter model (about 80 MB) through px0, which saves it in `~/.prgrok/cache/voicemodels/`. It is downloaded once: later sessions, other ports and other projects read it from disk. Delete that folder to fetch it again. Each narrated note gets a **speak** pill that plays just that note, and the note being spoken is highlighted.
 
 ## Saved results
 

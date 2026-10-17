@@ -1,11 +1,14 @@
 // web/src/prgrok-tts.js
 // In-browser Kokoro text-to-speech for PRGrok's Narrate: the voice list, the
-// one-time model download (about 80 MB, then cached by the browser), WAV
-// synthesis, and a section-by-section player. The runtime comes from a CDN on
-// first use, like Mermaid and three.js.
+// one-time model download (about 80 MB), WAV synthesis, and a section-by-section
+// player. The runtime comes from a CDN on first use, like Mermaid and three.js.
+// The model files come through px0, which keeps them in ~/.prgrok/cache/voicemodels
+// (voicemodel.go), so they are downloaded once, not once per browser origin.
 
 const PRG_TTS_MODEL = 'onnx-community/Kokoro-82M-v1.0-ONNX';
 const PRG_TTS_CDN = 'https://cdn.jsdelivr.net/npm/kokoro-js@1.2.1/+esm';
+const PRG_TTS_HF = 'https://huggingface.co/';
+const PRG_TTS_PROXY = 'api/prgrok/voicemodel/';
 const PRG_TTS_TRY = 'The quick brown fox jumps over the lazy dog';
 const PRG_TTS_IDS = [
   'af_heart', 'af_alloy', 'af_aoede', 'af_bella', 'af_jessica', 'af_kore',
@@ -25,6 +28,27 @@ export const PRG_VOICES = PRG_TTS_IDS.map(id => ({
 
 export const prgIsVoice = v => PRG_TTS_IDS.includes(String(v || ''));
 
+/**
+ * Send the model's Hugging Face requests to px0's disk cache instead. The
+ * runtime fetches through the global fetch, so wrapping it is enough; nothing
+ * else on the page is touched.
+ */
+let prgTtsProxied = false;
+function prgTtsProxy() {
+  if (prgTtsProxied) return;
+  prgTtsProxied = true;
+  const origFetch = window.fetch.bind(window);
+  const prefix = PRG_TTS_HF + PRG_TTS_MODEL + '/';
+  window.fetch = (input, init) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input?.url;
+    if (typeof url === 'string' && url.startsWith(prefix)) {
+      const local = new URL(PRG_TTS_PROXY + url.slice(PRG_TTS_HF.length), document.baseURI || location.href).href;
+      return origFetch(input instanceof Request ? new Request(local, input) : local, init);
+    }
+    return origFetch(input, init);
+  };
+}
+
 let prgTtsPromise = null;
 let prgTtsOk = false;
 let prgTtsPreviewAudio = null;
@@ -35,6 +59,7 @@ export const prgTtsReady = () => prgTtsOk;
 export function prgTtsLoad(onProgress) {
   if (!prgTtsPromise) {
     prgTtsPromise = (async () => {
+      prgTtsProxy();
       onProgress?.('Loading Kokoro runtime...');
       const mod = await import(/* @vite-ignore */ PRG_TTS_CDN);
       const gpu = 'gpu' in navigator;

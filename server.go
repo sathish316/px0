@@ -109,6 +109,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc(s.routePath("/api/prgrok/result"), s.handlePRGrokResult)
 	s.mux.HandleFunc(s.routePath("/api/prgrok/run"), s.handlePRGrokRun)
 	s.mux.HandleFunc(s.routePath("/api/prgrok/job"), s.handlePRGrokJob)
+	s.mux.HandleFunc(s.routePath(voiceModelRoute), s.handleVoiceModel)
 	s.mux.HandleFunc(s.routePath("/api/commitgrok/info"), s.handleCommitGrokInfo)
 	s.mux.HandleFunc(s.routePath("/api/commitgrok/log"), s.handleCommitGrokLog)
 	s.mux.HandleFunc(s.routePath("/api/commitgrok/commit"), s.handleCommitGrokCommit)

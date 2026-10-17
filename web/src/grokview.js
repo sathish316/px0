@@ -93,7 +93,7 @@ function grokBarHTML(p, cfg) {
       <select id="${p}-gender" class="prg-select" title="Voice gender"></select>
       <select id="${p}-voice-id" class="prg-select" title="Kokoro voice"></select>
       <label class="prg-field">Speed <input id="${p}-rate" class="prg-num" type="number" min="0.5" max="2" step="0.1" value="1"></label>
-      <button id="${p}-dl" class="prg-btn" title="Download the Kokoro voice model (about 80 MB, cached by the browser)">Download</button>
+      <button id="${p}-dl" class="prg-btn" title="Download the Kokoro voice model (about 80 MB, saved once in ~/.prgrok/cache/voicemodels)">Download</button>
       <button id="${p}-try" class="prg-btn" title="Play a sample" disabled>Try</button>
       <span class="prg-sep"></span>
       <button id="${p}-prevs" class="prg-btn" title="Previous talking point" disabled>&#9198;</button>
