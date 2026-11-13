@@ -336,6 +336,7 @@ export function createGrokView(cfg) {
     S.scope = $('scope').value;
     S.file = $('file').value || S.file;
     $('file').hidden = S.scope !== 'file';
+    $('stage').scrollTop = 0;
     prgNarrationForView();
     prgDraw();
   }
@@ -357,6 +358,31 @@ export function createGrokView(cfg) {
   }
 
   // ---------------------------------------------------------------- rendering
+
+  function prgFileNavigation() {
+    const files = prgFiles();
+    const index = files.findIndex(f => f.id === S.file);
+    const nav = document.createElement('nav');
+    nav.className = 'prg-file-nav';
+    nav.setAttribute('aria-label', 'Diff file navigation');
+    for (const [offset, label] of [[-1, 'Prev file'], [1, 'Next file']]) {
+      const target = index < 0 ? null : files[index + offset];
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'prg-btn';
+      button.disabled = !target;
+      button.textContent = target ? `${label}: ${target.path}` : label;
+      if (target) {
+        button.title = target.path;
+        button.onclick = () => {
+          $('file').value = target.id;
+          prgViewChanged();
+        };
+      }
+      nav.append(button);
+    }
+    return nav;
+  }
 
   async function prgDraw() {
     if (!S.open) return;
@@ -390,7 +416,9 @@ export function createGrokView(cfg) {
     }
     const files = prgShownFiles();
     if (!files.length) frag.append(prgNotice('No changes in this diff.'));
+    if (S.scope === 'file' && files.length) frag.append(prgFileNavigation());
     for (const f of files) frag.append(prgFileBlock(f, res));
+    if (S.scope === 'file' && files.length) frag.append(prgFileNavigation());
     stage.append(frag);
     stage.scrollTop = keepTop;
     await renderMermaidBlocks(stage, () => S.open);

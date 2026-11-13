@@ -21,6 +21,7 @@ The control bar has:
 
 - **View**: **Entire PR** or **One file at a time** (with a file dropdown), and a **Side by side** or **Unified** layout. Side by side is the default and uses the full width.
 - **Diff**: the plain diff.
+- In **One file at a time**, **Prev file** and **Next file** buttons above and below the diff show the neighboring file paths. The first file disables Prev and the last disables Next. Navigation also updates the file dropdown and starts at the top of the selected file. The gh and twg diff commands fetch the full PR diff, which is reused when switching files.
 - **Explain Hunks**: a note for the PR, each file and each hunk saying what changed and why, with extra notes for the elements of a busy hunk, placed above the lines they describe.
 - **Explain visually**: the same overview plus up to three Mermaid diagrams (ER, sequence, architecture before/after, state, flowchart) with an explanation of each.
 - **Narrate**: turns the current explanation into spoken talking points. It needs an Explain Hunks or Explain visually result first, and says so if there is none.
