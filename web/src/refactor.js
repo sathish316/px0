@@ -9,6 +9,8 @@ import { showToast } from './ui.js';
 import { getSelectedRangeInfo } from './selbar.js';
 import { draftThread } from './thread.js';
 import { filterCatalog } from './refactor-filter.js';
+import { firstInspectorTab, setRightInspectorTab, fitInspectorTabs } from './inspector.js';
+import { CODEGROK_KEYS, isCodeGrokFeatureEnabled } from './codegrok-features.js';
 
 const PLACEHOLDER = /\{(\w+):([^}]*)\}/g;
 const PREVIEW_CHARS = 110;
@@ -129,12 +131,26 @@ function startRefactor(id, itemEl) {
   drawList();
 }
 
+function rfSyncFeature() {
+  const enabled = isCodeGrokFeatureEnabled(S.settings, CODEGROK_KEYS.refactor);
+  const tab = $('#tab-refactor');
+  if (tab) tab.hidden = !enabled;
+  if (!enabled && paneActive()) setRightInspectorTab(firstInspectorTab());
+  fitInspectorTabs();
+}
+
 export function initRefactor() {
   const root = pane();
   if (!root) return;
 
-  const load = () => { if (!rf.loaded) loadCatalog(false); drawTarget(); };
+  const load = () => {
+    if (!isCodeGrokFeatureEnabled(S.settings, CODEGROK_KEYS.refactor)) return;
+    if (!rf.loaded) loadCatalog(false);
+    drawTarget();
+  };
   on('refactor:shown', load);
+  on('codegrok:features-changed', rfSyncFeature);
+  rfSyncFeature();
   on('tab:activated', () => { rf.held = null; if (paneActive()) drawTarget(); });
   if (paneActive()) load();
 

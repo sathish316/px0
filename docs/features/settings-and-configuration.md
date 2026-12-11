@@ -56,6 +56,18 @@ px0 stores all configuration in a single per-user global file (`~/.px0/settings.
 | `agent.harness` | Coding Agent | `""` | `claude`, `gemini`, `agy`, etc. | Preferred CLI coding harness |
 | `agent.timeoutSeconds` | Coding Agent | `120` | `10` – `600` (seconds) | Max runtime for agent edits |
 | `github.token` | GitHub | `""` | any string | Personal access token for `px0 pr` review; takes precedence over `GITHUB_TOKEN` and `gh auth token`. Masked in the Settings UI. |
+| `codegrok.enabled` | CodeGrok | `true` | `true`, `false` | Master switch for all CodeGrok and code understanding features |
+| `codegrok.inline.enabled` | CodeGrok | `true` | `true`, `false` | Enable CodeGrok inline file explanations in the editor |
+| `codegrok.prgrok.enabled` | CodeGrok | `true` | `true`, `false` | Enable PRGrok pull request browser and hunk explanations |
+| `codegrok.commitgrok.enabled` | CodeGrok | `true` | `true`, `false` | Enable CommitGrok local git history browser and commit explanations |
+| `codegrok.codewiki.enabled` | CodeGrok | `true` | `true`, `false` | Enable CodeWiki project documentation generator button |
+| `codegrok.visualizations.enabled` | CodeGrok | `true` | `true`, `false` | Enable Visualizations (3D CodeCity) |
+| `codegrok.agentreview.enabled` | CodeGrok | `true` | `true`, `false` | Enable AgentReview AI-drafted GitHub PR reviews |
+| `codegrok.refactor.enabled` | CodeGrok | `true` | `true`, `false` | Enable the Refactor catalog tab in the right inspector |
+| `codegrok.smells.enabled` | CodeGrok | `true` | `true`, `false` | Enable the Code Smells detection tab in the right inspector |
+| `codegrok.visualDiagrams.enabled` | CodeGrok | `true` | `true`, `false` | Enable Explain visually (Mermaid diagrams) in Grok views |
+| `codegrok.narration.enabled` | CodeGrok | `true` | `true`, `false` | Enable Voice Narration (Kokoro TTS) in Grok views |
+| `codegrok.queueThread.enabled` | CodeGrok | `true` | `true`, `false` | Enable Queue Agent Thread (`Alt+Q`, selection bar, and context menu) |
 | `server.basePath` | Server | `"/"` | any path prefix (e.g. `"/rev-123/"`) | Base URL path prefix to serve endpoints and assets from. Overridden by the `-base-path` CLI flag. |
 
 ---
@@ -66,6 +78,7 @@ px0 stores all configuration in a single per-user global file (`~/.px0/settings.
 - **Status Bar**: Click the **⚙️ Settings** icon in the bottom-right corner.
 - **Command Palette**: Press `Cmd/Ctrl+Shift+P` and choose:
   - `Preferences: Open Settings (UI)`
+  - `Preferences: Open CodeGrok Settings`
   - `Preferences: Open Settings (JSON)`
 
 ---

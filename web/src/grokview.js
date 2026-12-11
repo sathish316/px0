@@ -17,11 +17,15 @@
 //   view.load(seq, { key, titleHtml, body, info, files, additions, deletions });
 //
 // The server side is the shared engine in prgrok.go (grokRun / grokResult).
-import { api, apiPostJson, esc } from './state.js';
+import { S, api, apiPostJson, esc } from './state.js';
+import { on } from './bus.js';
 import { applyAgentMeta, registerAgentPicker, syncAgentSelection } from './agent.js';
 import { openThread } from './thread.js';
 import { renderMermaidBlocks } from './mermaid.js';
 import { PRG_VOICES, prgIsVoice, prgTtsLoad, prgTtsReady, prgTtsTry, prgCreatePlayer } from './prgrok-tts.js';
+import { CODEGROK_KEYS, isCodeGrokFeatureEnabled } from './codegrok-features.js';
+
+const grokFeatureEnabled = key => isCodeGrokFeatureEnabled(S.settings, key);
 
 // The Grok modules take over the same left and center panes, so opening one closes the others.
 const groks = new Map();
@@ -190,7 +194,8 @@ export function createGrokView(cfg) {
   /** Load results already saved on disk so reopening a PR, or changing the view, costs no agent run. */
   async function prgPeekAll() {
     const seq = S.seq;
-    for (const action of ['explain', 'visual']) {
+    const actions = grokFeatureEnabled(CODEGROK_KEYS.visualDiagrams) ? ['explain', 'visual'] : ['explain'];
+    for (const action of actions) {
       if (S.results[prgKey(action)]) continue;
       try {
         const r = await api(cfg.endpoints.result, { ...prgSubjectParams(), action });
@@ -271,6 +276,7 @@ export function createGrokView(cfg) {
 
   async function prgSetMode(mode) {
     if (!S.subject || S.run) return;
+    if (mode === 'visual' && !grokFeatureEnabled(CODEGROK_KEYS.visualDiagrams)) return;
     S.mode = mode;
     prgSyncControls();
     if (mode !== 'diff' && !prgResult(mode)) {
@@ -289,6 +295,7 @@ export function createGrokView(cfg) {
 
   async function prgNarrate() {
     if (!S.subject || S.run) return;
+    if (!grokFeatureEnabled(CODEGROK_KEYS.narration)) return;
     prgShowVoice();
     if (S.mode === 'diff' || !prgResult(S.mode)) {
       prgSetStatus('Run Explain Hunks or Explain visually first: there is nothing to narrate yet.', true);
@@ -350,7 +357,34 @@ export function createGrokView(cfg) {
     else { S.narr = null; S.player.setSections([]); prgSyncTransport(); }
   }
 
+  function prgSyncFeatureControls(redrawIfOpen = false) {
+    const visOn = grokFeatureEnabled(CODEGROK_KEYS.visualDiagrams);
+    const narOn = grokFeatureEnabled(CODEGROK_KEYS.narration);
+    const visBtn = $('visual');
+    if (visBtn) visBtn.hidden = !visOn;
+    const narBtn = $('narrate');
+    if (narBtn) narBtn.hidden = !narOn;
+    let changed = false;
+    if (!visOn && S.mode === 'visual') {
+      S.mode = 'diff';
+      changed = true;
+    }
+    if (!narOn) {
+      prgStopAll();
+      if (S.voiceShown) changed = true;
+      S.voiceShown = false;
+      $('voice').hidden = true;
+    }
+    if (redrawIfOpen && S.open) {
+      if (changed) {
+        for (const b of root.querySelectorAll('.prg-mode')) b.classList.toggle('active', b.dataset.mode === S.mode);
+      }
+      prgDraw();
+    }
+  }
+
   function prgSyncControls() {
+    prgSyncFeatureControls(false);
     for (const b of root.querySelectorAll('.prg-mode')) b.classList.toggle('active', b.dataset.mode === S.mode);
     $('scope').value = S.scope;
     $('file').hidden = S.scope !== 'file';
@@ -445,7 +479,7 @@ export function createGrokView(cfg) {
     const head = document.createElement('div');
     head.className = 'prg-note-head';
     head.innerHTML = `<span class="prg-note-label">${esc(label || '')}</span>`;
-    if (S.narr?.sections.some(s => s.id === id)) {
+    if (grokFeatureEnabled(CODEGROK_KEYS.narration) && S.narr?.sections.some(s => s.id === id)) {
       const pill = document.createElement('button');
       pill.className = 'prg-pill';
       pill.title = 'Speak this note';
@@ -482,7 +516,7 @@ export function createGrokView(cfg) {
       const title = document.createElement('div');
       title.className = 'prg-diagram-title';
       title.textContent = `${d.title || d.type} (${d.type})`;
-      if (S.narr?.sections.some(s => s.id === d.id)) {
+      if (grokFeatureEnabled(CODEGROK_KEYS.narration) && S.narr?.sections.some(s => s.id === d.id)) {
         const pill = document.createElement('button');
         pill.className = 'prg-pill';
         pill.dataset.sid = d.id;
@@ -639,6 +673,7 @@ export function createGrokView(cfg) {
   }
 
   function prgShowVoice() {
+    if (!grokFeatureEnabled(CODEGROK_KEYS.narration)) return;
     S.voiceShown = true;
     $('voice').hidden = false;
   }
@@ -651,7 +686,7 @@ export function createGrokView(cfg) {
     $('prevs').disabled = !has || !p.canPrev();
     $('nexts').disabled = !has || !p.canNext();
     $('stops').disabled = !has;
-    if (has) prgShowVoice();
+    if (has && grokFeatureEnabled(CODEGROK_KEYS.narration)) prgShowVoice();
   }
 
   function prgActivate(section) {
@@ -726,6 +761,8 @@ export function createGrokView(cfg) {
     });
     // Keep editor shortcuts out of the stage.
     $('stage').addEventListener('keydown', e => e.stopPropagation());
+    on('codegrok:features-changed', () => prgSyncFeatureControls(true));
+    prgSyncFeatureControls(false);
   }
 
   /** A subject was picked and is loading: reset the view. Returns the token to pass to load/fail. */

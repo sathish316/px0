@@ -99,28 +99,50 @@ func (s *Server) routePath(subpath string) string {
 	return bp + subpath
 }
 
+func (s *Server) requireFeature(key, label string, next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !codeGrokFeatureEnabled(key) {
+			fail(w, http.StatusForbidden, label+" is disabled in CodeGrok settings")
+			return
+		}
+		next(w, r)
+	}
+}
+
+func (s *Server) requireAnyFeature(label string, keys []string, next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		for _, k := range keys {
+			if codeGrokFeatureEnabled(k) {
+				next(w, r)
+				return
+			}
+		}
+		fail(w, http.StatusForbidden, label+" is disabled in CodeGrok settings")
+	}
+}
+
 func (s *Server) registerRoutes() {
 	sub, _ := fs.Sub(assets, "web")
 	staticPrefix := s.routePath("/static/")
 	s.mux.Handle(staticPrefix, devNoStore(s.handleStatic(sub, staticPrefix)))
 	s.mux.HandleFunc(s.routePath("/static/themes.css"), s.handleThemes)
-	s.mux.HandleFunc(s.routePath("/api/prgrok/info"), s.handlePRGrokInfo)
-	s.mux.HandleFunc(s.routePath("/api/prgrok/prs"), s.handlePRGrokPRs)
-	s.mux.HandleFunc(s.routePath("/api/prgrok/pr"), s.handlePRGrokPR)
-	s.mux.HandleFunc(s.routePath("/api/prgrok/result"), s.handlePRGrokResult)
-	s.mux.HandleFunc(s.routePath("/api/prgrok/run"), s.handlePRGrokRun)
-	s.mux.HandleFunc(s.routePath("/api/prgrok/job"), s.handlePRGrokJob)
-	s.mux.HandleFunc(s.routePath(voiceModelRoute), s.handleVoiceModel)
-	s.mux.HandleFunc(s.routePath("/api/codewiki/prompt"), s.handleCodeWikiPrompt)
-	s.mux.HandleFunc(s.routePath("/api/codegrok/result"), s.handleCodeGrokResult)
-	s.mux.HandleFunc(s.routePath("/api/codegrok/run"), s.handleCodeGrokRun)
-	s.mux.HandleFunc(s.routePath("/api/codegrok/job"), s.handlePRGrokJob)
-	s.mux.HandleFunc(s.routePath("/api/commitgrok/info"), s.handleCommitGrokInfo)
-	s.mux.HandleFunc(s.routePath("/api/commitgrok/log"), s.handleCommitGrokLog)
-	s.mux.HandleFunc(s.routePath("/api/commitgrok/commit"), s.handleCommitGrokCommit)
-	s.mux.HandleFunc(s.routePath("/api/commitgrok/result"), s.handleCommitGrokResult)
-	s.mux.HandleFunc(s.routePath("/api/commitgrok/run"), s.handleCommitGrokRun)
-	s.mux.HandleFunc(s.routePath("/api/commitgrok/job"), s.handlePRGrokJob)
+	s.mux.HandleFunc(s.routePath("/api/prgrok/info"), s.requireFeature(SettingCodeGrokPRGrok, "PRGrok", s.handlePRGrokInfo))
+	s.mux.HandleFunc(s.routePath("/api/prgrok/prs"), s.requireFeature(SettingCodeGrokPRGrok, "PRGrok", s.handlePRGrokPRs))
+	s.mux.HandleFunc(s.routePath("/api/prgrok/pr"), s.requireAnyFeature("PRGrok / AgentReview", []string{SettingCodeGrokPRGrok, SettingCodeGrokAgentReview}, s.handlePRGrokPR))
+	s.mux.HandleFunc(s.routePath("/api/prgrok/result"), s.requireFeature(SettingCodeGrokPRGrok, "PRGrok", s.handlePRGrokResult))
+	s.mux.HandleFunc(s.routePath("/api/prgrok/run"), s.requireFeature(SettingCodeGrokPRGrok, "PRGrok", s.handlePRGrokRun))
+	s.mux.HandleFunc(s.routePath("/api/prgrok/job"), s.requireFeature(SettingCodeGrokPRGrok, "PRGrok", s.handlePRGrokJob))
+	s.mux.HandleFunc(s.routePath(voiceModelRoute), s.requireFeature(SettingCodeGrokNarration, "Voice Narration", s.handleVoiceModel))
+	s.mux.HandleFunc(s.routePath("/api/codewiki/prompt"), s.requireFeature(SettingCodeGrokCodeWiki, "CodeWiki", s.handleCodeWikiPrompt))
+	s.mux.HandleFunc(s.routePath("/api/codegrok/result"), s.requireFeature(SettingCodeGrokInline, "CodeGrok", s.handleCodeGrokResult))
+	s.mux.HandleFunc(s.routePath("/api/codegrok/run"), s.requireFeature(SettingCodeGrokInline, "CodeGrok", s.handleCodeGrokRun))
+	s.mux.HandleFunc(s.routePath("/api/codegrok/job"), s.requireFeature(SettingCodeGrokInline, "CodeGrok", s.handlePRGrokJob))
+	s.mux.HandleFunc(s.routePath("/api/commitgrok/info"), s.requireFeature(SettingCodeGrokCommitGrok, "CommitGrok", s.handleCommitGrokInfo))
+	s.mux.HandleFunc(s.routePath("/api/commitgrok/log"), s.requireFeature(SettingCodeGrokCommitGrok, "CommitGrok", s.handleCommitGrokLog))
+	s.mux.HandleFunc(s.routePath("/api/commitgrok/commit"), s.requireFeature(SettingCodeGrokCommitGrok, "CommitGrok", s.handleCommitGrokCommit))
+	s.mux.HandleFunc(s.routePath("/api/commitgrok/result"), s.requireFeature(SettingCodeGrokCommitGrok, "CommitGrok", s.handleCommitGrokResult))
+	s.mux.HandleFunc(s.routePath("/api/commitgrok/run"), s.requireFeature(SettingCodeGrokCommitGrok, "CommitGrok", s.handleCommitGrokRun))
+	s.mux.HandleFunc(s.routePath("/api/commitgrok/job"), s.requireFeature(SettingCodeGrokCommitGrok, "CommitGrok", s.handlePRGrokJob))
 	if devWebDir != "" {
 		s.mux.HandleFunc(s.routePath("/api/dev/stamp"), s.handleDevStamp)
 	}
@@ -196,20 +218,20 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc(s.routePath("/api/threads/delete"), s.handleThreadDelete)
 	s.mux.HandleFunc(s.routePath("/api/threads/stream"), s.handleThreadStream)
 	s.mux.HandleFunc(s.routePath("/api/settings"), s.handleSettings)
-	s.mux.HandleFunc(s.routePath("/api/agentreview/info"), s.handleAgentReviewInfo)
-	s.mux.HandleFunc(s.routePath("/api/agentreview/search"), s.handleAgentReviewSearch)
-	s.mux.HandleFunc(s.routePath("/api/agentreview/draft"), s.handleAgentReviewDraft)
-	s.mux.HandleFunc(s.routePath("/api/agentreview/review"), s.handleAgentReviewGet)
-	s.mux.HandleFunc(s.routePath("/api/agentreview/save"), s.handleAgentReviewSave)
-	s.mux.HandleFunc(s.routePath("/api/agentreview/simplify"), s.handleAgentReviewSimplify)
-	s.mux.HandleFunc(s.routePath("/api/agentreview/simplify-job"), s.handleAgentReviewSimplifyJob)
-	s.mux.HandleFunc(s.routePath("/api/agentreview/publish"), s.handleAgentReviewPublish)
-	s.mux.HandleFunc(s.routePath("/api/refactor/catalog"), s.handleRefactorCatalog)
-	s.mux.HandleFunc(s.routePath("/api/refactor/open"), s.handleRefactorOpen)
-	s.mux.HandleFunc(s.routePath("/api/smells/catalog"), s.handleSmellCatalog)
-	s.mux.HandleFunc(s.routePath("/api/smells/open"), s.handleSmellOpen)
-	s.mux.HandleFunc(s.routePath("/api/smells/detect"), s.handleSmellDetect)
-	s.mux.HandleFunc(s.routePath("/api/smells/job"), s.handleSmellJob)
+	s.mux.HandleFunc(s.routePath("/api/agentreview/info"), s.requireFeature(SettingCodeGrokAgentReview, "AgentReview", s.handleAgentReviewInfo))
+	s.mux.HandleFunc(s.routePath("/api/agentreview/search"), s.requireFeature(SettingCodeGrokAgentReview, "AgentReview", s.handleAgentReviewSearch))
+	s.mux.HandleFunc(s.routePath("/api/agentreview/draft"), s.requireFeature(SettingCodeGrokAgentReview, "AgentReview", s.handleAgentReviewDraft))
+	s.mux.HandleFunc(s.routePath("/api/agentreview/review"), s.requireFeature(SettingCodeGrokAgentReview, "AgentReview", s.handleAgentReviewGet))
+	s.mux.HandleFunc(s.routePath("/api/agentreview/save"), s.requireFeature(SettingCodeGrokAgentReview, "AgentReview", s.handleAgentReviewSave))
+	s.mux.HandleFunc(s.routePath("/api/agentreview/simplify"), s.requireFeature(SettingCodeGrokAgentReview, "AgentReview", s.handleAgentReviewSimplify))
+	s.mux.HandleFunc(s.routePath("/api/agentreview/simplify-job"), s.requireFeature(SettingCodeGrokAgentReview, "AgentReview", s.handleAgentReviewSimplifyJob))
+	s.mux.HandleFunc(s.routePath("/api/agentreview/publish"), s.requireFeature(SettingCodeGrokAgentReview, "AgentReview", s.handleAgentReviewPublish))
+	s.mux.HandleFunc(s.routePath("/api/refactor/catalog"), s.requireFeature(SettingCodeGrokRefactor, "Refactor Catalog", s.handleRefactorCatalog))
+	s.mux.HandleFunc(s.routePath("/api/refactor/open"), s.requireFeature(SettingCodeGrokRefactor, "Refactor Catalog", s.handleRefactorOpen))
+	s.mux.HandleFunc(s.routePath("/api/smells/catalog"), s.requireFeature(SettingCodeGrokSmells, "Code Smells", s.handleSmellCatalog))
+	s.mux.HandleFunc(s.routePath("/api/smells/open"), s.requireFeature(SettingCodeGrokSmells, "Code Smells", s.handleSmellOpen))
+	s.mux.HandleFunc(s.routePath("/api/smells/detect"), s.requireFeature(SettingCodeGrokSmells, "Code Smells", s.handleSmellDetect))
+	s.mux.HandleFunc(s.routePath("/api/smells/job"), s.requireFeature(SettingCodeGrokSmells, "Code Smells", s.handleSmellJob))
 	s.mux.HandleFunc(s.routePath("/api/pr/meta"), s.handlePRMeta)
 	s.mux.HandleFunc(s.routePath("/api/pr/comments"), s.handlePRComments)
 	s.mux.HandleFunc(s.routePath("/api/pr/comments/delete"), s.handlePRCommentDelete)
@@ -219,8 +241,8 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc(s.routePath("/api/pr/comments/issue"), s.handlePRIssueCommentPost)
 	s.mux.HandleFunc(s.routePath("/api/pr/comments/review-reply"), s.handlePRReviewCommentReply)
 	s.mux.HandleFunc(s.routePath("/api/session"), s.handleSession)
-	s.mux.HandleFunc(s.routePath("/api/viz/list"), s.handleVizList)
-	s.mux.HandleFunc(s.routePath("/api/viz"), s.handleViz)
+	s.mux.HandleFunc(s.routePath("/api/viz/list"), s.requireFeature(SettingCodeGrokVisualizations, "Visualizations", s.handleVizList))
+	s.mux.HandleFunc(s.routePath("/api/viz"), s.requireFeature(SettingCodeGrokVisualizations, "Visualizations", s.handleViz))
 }
 
 // NewServer creates and initializes a px0 Server instance, binding index and language servers,

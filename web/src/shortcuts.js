@@ -23,6 +23,7 @@ import { handleVimKeyDown, isVimEnabled, getVimMode, showVimHelp, closeVimHelp }
 import { handleImageKey } from './imageview.js';
 import { submitBatch } from './agent.js';
 import { reindexWorkspace } from './panels.js';
+import { CODEGROK_KEYS, isCodeGrokFeatureEnabled } from './codegrok-features.js';
 
 /* Each entry lists alternative combos, written as for keyLabel in state.js so
    they show as ⌘/⌥/⇧ on a Mac and Ctrl/Alt/Shift elsewhere. Browsers keep
@@ -57,9 +58,10 @@ export const SHORTCUTS = [
 export function showHelp() {
   const h = $('#helpsheet');
   const ver = S.meta?.version ? ` <span class="help-version">v${esc(S.meta.version)}</span>` : '';
+  const queueOn = isCodeGrokFeatureEnabled(S.settings, CODEGROK_KEYS.queueThread);
   h.innerHTML = '<div class="help-card"><div class="help-header"><h2>Keyboard Shortcuts</h2>' + ver +
     '<button id="btn-switch-to-vim-help" class="settings-btn-link" style="margin-left:auto;font-size:12px;cursor:pointer;" title="View Vim Keybindings">View Vim Keybindings</button></div><dl class="help-grid">' +
-    SHORTCUTS.map(([combos, v]) => {
+    SHORTCUTS.filter(([combos]) => queueOn || !(Array.isArray(combos) && combos.includes('Alt+Q'))).map(([combos, v]) => {
       const comboList = Array.isArray(combos) ? combos : [combos];
       return '<dt>' + comboList.map(keyCaps).filter(Boolean).join('<span class="key-or">/</span>') + '</dt>' +
         '<dd>' + esc(v) + '</dd>';

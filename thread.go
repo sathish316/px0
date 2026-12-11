@@ -1204,6 +1204,10 @@ func (s *Server) handleThreadCreate(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "bad request")
 		return
 	}
+	if len(body.Queue) > 0 && !codeGrokFeatureEnabled(SettingCodeGrokQueueThread) {
+		fail(w, http.StatusForbidden, "Queue Agent Thread is disabled in CodeGrok settings")
+		return
+	}
 	message, title, err := s.composeQueued(body.Queue, body.Message)
 	if err != nil {
 		fail(w, 400, err.Error())
@@ -1236,6 +1240,10 @@ func (s *Server) handleThreadSend(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		fail(w, 400, "bad request")
+		return
+	}
+	if len(body.Queue) > 0 && !codeGrokFeatureEnabled(SettingCodeGrokQueueThread) {
+		fail(w, http.StatusForbidden, "Queue Agent Thread is disabled in CodeGrok settings")
 		return
 	}
 	message, _, err := s.composeQueued(body.Queue, body.Message)

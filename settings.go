@@ -36,7 +36,35 @@ type settings struct {
 	GitCommitMessageInstruction *string  `json:"git.commitMessageInstruction,omitempty"`
 	ServerBasePath              *string  `json:"server.basePath,omitempty"`
 	ExplorerAutoReveal          *bool    `json:"explorer.autoReveal,omitempty"`
+
+	CodeGrokEnabled        *bool `json:"codegrok.enabled,omitempty"`
+	CodeGrokInline         *bool `json:"codegrok.inline.enabled,omitempty"`
+	CodeGrokPRGrok         *bool `json:"codegrok.prgrok.enabled,omitempty"`
+	CodeGrokCommitGrok     *bool `json:"codegrok.commitgrok.enabled,omitempty"`
+	CodeGrokCodeWiki       *bool `json:"codegrok.codewiki.enabled,omitempty"`
+	CodeGrokVisualizations *bool `json:"codegrok.visualizations.enabled,omitempty"`
+	CodeGrokAgentReview    *bool `json:"codegrok.agentreview.enabled,omitempty"`
+	CodeGrokRefactor       *bool `json:"codegrok.refactor.enabled,omitempty"`
+	CodeGrokSmells         *bool `json:"codegrok.smells.enabled,omitempty"`
+	CodeGrokVisualDiagrams *bool `json:"codegrok.visualDiagrams.enabled,omitempty"`
+	CodeGrokNarration      *bool `json:"codegrok.narration.enabled,omitempty"`
+	CodeGrokQueueThread    *bool `json:"codegrok.queueThread.enabled,omitempty"`
 }
+
+const (
+	SettingCodeGrokEnabled        = "codegrok.enabled"
+	SettingCodeGrokInline         = "codegrok.inline.enabled"
+	SettingCodeGrokPRGrok         = "codegrok.prgrok.enabled"
+	SettingCodeGrokCommitGrok     = "codegrok.commitgrok.enabled"
+	SettingCodeGrokCodeWiki       = "codegrok.codewiki.enabled"
+	SettingCodeGrokVisualizations = "codegrok.visualizations.enabled"
+	SettingCodeGrokAgentReview    = "codegrok.agentreview.enabled"
+	SettingCodeGrokRefactor       = "codegrok.refactor.enabled"
+	SettingCodeGrokSmells         = "codegrok.smells.enabled"
+	SettingCodeGrokVisualDiagrams = "codegrok.visualDiagrams.enabled"
+	SettingCodeGrokNarration      = "codegrok.narration.enabled"
+	SettingCodeGrokQueueThread    = "codegrok.queueThread.enabled"
+)
 
 var settingsMu sync.Mutex
 
@@ -346,6 +374,102 @@ var settingsSchema = []settingSchemaItem{
 		Default:     false,
 	},
 	{
+		Key:         SettingCodeGrokEnabled,
+		Title:       "CodeGrok Features (Master Switch)",
+		Description: "Master switch for all CodeGrok and code understanding features. Turning this off hides every feature below without resetting your individual toggles.",
+		Category:    "CodeGrok",
+		Type:        "boolean",
+		Default:     true,
+	},
+	{
+		Key:         SettingCodeGrokInline,
+		Title:       "CodeGrok (Inline File Explanation)",
+		Description: "Show the CodeGrok button in the sidebar footer to explain the open file inline, element by element, inside the editor.",
+		Category:    "CodeGrok",
+		Type:        "boolean",
+		Default:     true,
+	},
+	{
+		Key:         SettingCodeGrokPRGrok,
+		Title:       "PRGrok (Pull Request Explanation)",
+		Description: "Show the PRGrok button in the sidebar footer to browse GitHub or Bitbucket pull requests and explain diffs hunk by hunk.",
+		Category:    "CodeGrok",
+		Type:        "boolean",
+		Default:     true,
+	},
+	{
+		Key:         SettingCodeGrokCommitGrok,
+		Title:       "CommitGrok (Commit History Explanation)",
+		Description: "Show the CommitGrok button in the sidebar footer to browse local git commit history with a merge graph and explain commits.",
+		Category:    "CodeGrok",
+		Type:        "boolean",
+		Default:     true,
+	},
+	{
+		Key:         SettingCodeGrokCodeWiki,
+		Title:       "CodeWiki (Project Wiki Generator)",
+		Description: "Show the CodeWiki button in the sidebar footer to draft an agent thread that generates a navigable Markdown wiki in .codewiki/.",
+		Category:    "CodeGrok",
+		Type:        "boolean",
+		Default:     true,
+	},
+	{
+		Key:         SettingCodeGrokVisualizations,
+		Title:       "Visualizations (CodeCity 3D)",
+		Description: "Show the Visualizations button in the sidebar footer to open interactive repository visualizations such as 3D CodeCity.",
+		Category:    "CodeGrok",
+		Type:        "boolean",
+		Default:     true,
+	},
+	{
+		Key:         SettingCodeGrokAgentReview,
+		Title:       "AgentReview (AI PR Review)",
+		Description: "Show the AgentReview button in the sidebar footer to draft, curate, and publish GitHub pull request reviews with an agent.",
+		Category:    "CodeGrok",
+		Type:        "boolean",
+		Default:     true,
+	},
+	{
+		Key:         SettingCodeGrokRefactor,
+		Title:       "Refactor Catalog",
+		Description: "Show the Refactor tab in the right inspector for catalog-driven refactoring strategies that draft an agent thread.",
+		Category:    "CodeGrok",
+		Type:        "boolean",
+		Default:     true,
+	},
+	{
+		Key:         SettingCodeGrokSmells,
+		Title:       "Code Smells",
+		Description: "Show the Smells tab in the right inspector to detect code smells (STATIC, LSP, and LLM detectors) and send findings to an agent thread.",
+		Category:    "CodeGrok",
+		Type:        "boolean",
+		Default:     true,
+	},
+	{
+		Key:         SettingCodeGrokVisualDiagrams,
+		Title:       "Visual Explanations (Mermaid Diagrams)",
+		Description: "Show the Explain visually button in PRGrok, CommitGrok, and CodeGrok to generate Mermaid diagrams alongside explanations.",
+		Category:    "CodeGrok",
+		Type:        "boolean",
+		Default:     true,
+	},
+	{
+		Key:         SettingCodeGrokNarration,
+		Title:       "Voice Narration (Kokoro TTS)",
+		Description: "Show the Narrate button, voice controls, and speak pills in PRGrok, CommitGrok, and CodeGrok for spoken walkthroughs.",
+		Category:    "CodeGrok",
+		Type:        "boolean",
+		Default:     true,
+	},
+	{
+		Key:         SettingCodeGrokQueueThread,
+		Title:       "Queue Agent Thread",
+		Description: "Enable queueing multiple file and line commands (Alt+Q, selection bar, and context menu) to send together in a single agent thread turn.",
+		Category:    "CodeGrok",
+		Type:        "boolean",
+		Default:     true,
+	},
+	{
 		Key:         "git.commitMessageInstruction",
 		Title:       "Commit Message Instructions",
 		Description: "Extra instructions given to the coding harness when it writes a commit message for the staged diff (e.g. \"Follow Conventional Commits\" or \"Reference the ticket number in the branch name\").",
@@ -370,6 +494,39 @@ var settingsSchema = []settingSchemaItem{
 		Type:        "string",
 		Default:     "/",
 	},
+}
+
+func settingBool(m map[string]any, key string, def bool) bool {
+	v, ok := m[key]
+	if !ok || v == nil {
+		return def
+	}
+	switch b := v.(type) {
+	case bool:
+		return b
+	case string:
+		if b == "true" {
+			return true
+		}
+		if b == "false" {
+			return false
+		}
+	}
+	return def
+}
+
+// codeGrokFeatureEnabled reports whether a CodeGrok or code-understanding
+// feature is enabled in settings. Both the master switch (codegrok.enabled)
+// and each individual toggle default to true when unset.
+func codeGrokFeatureEnabled(key string) bool {
+	m := readMergedSettingsMap()
+	if !settingBool(m, SettingCodeGrokEnabled, true) {
+		return false
+	}
+	if key == "" || key == SettingCodeGrokEnabled {
+		return true
+	}
+	return settingBool(m, key, true)
 }
 
 func defaultSettingsMap() map[string]any {

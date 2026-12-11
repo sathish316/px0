@@ -4,11 +4,14 @@
 // and model and sends it; the agent then writes a Markdown wiki of the project
 // into .codewiki/, which can be opened and followed like any other file. The
 // prompt lives in prgrok/prompts/codewiki.prompt.md (served by codewiki.go).
-import { api } from './state.js';
+import { S, api } from './state.js';
+import { on } from './bus.js';
 import { showToast } from './ui.js';
 import { draftThread } from './thread.js';
+import { CODEGROK_KEYS, isCodeGrokFeatureEnabled } from './codegrok-features.js';
 
 async function codeWiki() {
+  if (!isCodeGrokFeatureEnabled(S.settings, CODEGROK_KEYS.codewiki)) return;
   let r;
   try {
     r = await api('/api/codewiki/prompt');
@@ -22,6 +25,14 @@ async function codeWiki() {
     : `CodeWiki prompt ready: pick a harness and model, then Send. It writes ${r.dir}/.`, 5000);
 }
 
+function cwSyncFeature() {
+  const enabled = isCodeGrokFeatureEnabled(S.settings, CODEGROK_KEYS.codewiki);
+  const btn = document.getElementById('btn-codewiki');
+  if (btn) btn.hidden = !enabled;
+}
+
 export function initCodeWiki() {
   document.getElementById('btn-codewiki')?.addEventListener('click', codeWiki);
+  on('codegrok:features-changed', cwSyncFeature);
+  cwSyncFeature();
 }

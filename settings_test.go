@@ -266,3 +266,136 @@ func TestSettingsBasePath(t *testing.T) {
 	}
 }
 
+func TestCodeGrokSettingsDefaultsAndMasterSwitch(t *testing.T) {
+	isolateSettings(t)
+
+	allKeys := []string{
+		SettingCodeGrokEnabled,
+		SettingCodeGrokInline,
+		SettingCodeGrokPRGrok,
+		SettingCodeGrokCommitGrok,
+		SettingCodeGrokCodeWiki,
+		SettingCodeGrokVisualizations,
+		SettingCodeGrokAgentReview,
+		SettingCodeGrokRefactor,
+		SettingCodeGrokSmells,
+		SettingCodeGrokVisualDiagrams,
+		SettingCodeGrokNarration,
+		SettingCodeGrokQueueThread,
+	}
+
+	m := readMergedSettingsMap()
+	for _, k := range allKeys {
+		if m[k] != true {
+			t.Errorf("expected default %s=true, got %v", k, m[k])
+		}
+		if !codeGrokFeatureEnabled(k) {
+			t.Errorf("expected codeGrokFeatureEnabled(%s)=true by default", k)
+		}
+	}
+
+	// Disable one individual feature: only that feature should report disabled.
+	if err := updateSettingsMap(map[string]any{SettingCodeGrokSmells: false}); err != nil {
+		t.Fatalf("updateSettingsMap failed: %v", err)
+	}
+	if codeGrokFeatureEnabled(SettingCodeGrokSmells) {
+		t.Errorf("expected %s to be disabled", SettingCodeGrokSmells)
+	}
+	if !codeGrokFeatureEnabled(SettingCodeGrokRefactor) {
+		t.Errorf("expected %s to remain enabled", SettingCodeGrokRefactor)
+	}
+
+	// Turning off the master switch disables every feature without losing individual values.
+	if err := updateSettingsMap(map[string]any{SettingCodeGrokEnabled: false}); err != nil {
+		t.Fatalf("updateSettingsMap failed: %v", err)
+	}
+	for _, k := range allKeys {
+		if codeGrokFeatureEnabled(k) {
+			t.Errorf("expected %s disabled while master switch is false", k)
+		}
+	}
+
+	// Turning the master switch back on restores prior individual preferences.
+	if err := updateSettingsMap(map[string]any{SettingCodeGrokEnabled: true}); err != nil {
+		t.Fatalf("updateSettingsMap failed: %v", err)
+	}
+	if codeGrokFeatureEnabled(SettingCodeGrokSmells) {
+		t.Errorf("expected %s to stay disabled after master re-enabled", SettingCodeGrokSmells)
+	}
+	if !codeGrokFeatureEnabled(SettingCodeGrokRefactor) {
+		t.Errorf("expected %s to be enabled after master re-enabled", SettingCodeGrokRefactor)
+	}
+}
+
+func TestCodeGrokFeatureRouteGuards(t *testing.T) {
+	isolateSettings(t)
+	root := t.TempDir()
+	srv := agentServer(t, root, "echo")
+
+	doReq := func(method, target, body string) *httptest.ResponseRecorder {
+		var r *http.Request
+		if body != "" {
+			r = httptest.NewRequest(method, target, bytes.NewBufferString(body))
+			r.Header.Set("Content-Type", "application/json")
+		} else {
+			r = httptest.NewRequest(method, target, nil)
+		}
+		r.Host = "127.0.0.1:7777"
+		r.Header.Set("Origin", "http://127.0.0.1:7777")
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, r)
+		return rec
+	}
+
+	cases := []struct {
+		setting string
+		method  string
+		target  string
+		body    string
+	}{
+		{SettingCodeGrokInline, http.MethodGet, "/api/codegrok/result?path=a.go&action=explain", ""},
+		{SettingCodeGrokPRGrok, http.MethodGet, "/api/prgrok/info", ""},
+		{SettingCodeGrokCommitGrok, http.MethodGet, "/api/commitgrok/info", ""},
+		{SettingCodeGrokCodeWiki, http.MethodGet, "/api/codewiki/prompt", ""},
+		{SettingCodeGrokVisualizations, http.MethodGet, "/api/viz/list", ""},
+		{SettingCodeGrokAgentReview, http.MethodGet, "/api/agentreview/info", ""},
+		{SettingCodeGrokRefactor, http.MethodGet, "/api/refactor/catalog", ""},
+		{SettingCodeGrokSmells, http.MethodGet, "/api/smells/catalog", ""},
+		{SettingCodeGrokNarration, http.MethodGet, voiceModelRoute + "model.onnx", ""},
+		{SettingCodeGrokVisualDiagrams, http.MethodPost, "/api/codegrok/run", `{"path":"a.go","action":"visual"}`},
+		{SettingCodeGrokNarration, http.MethodPost, "/api/codegrok/run", `{"path":"a.go","action":"narrate","source":"explain"}`},
+		{SettingCodeGrokQueueThread, http.MethodPost, "/api/threads/create", `{"message":"hi","queue":[{"path":"a.go","l1":1,"l2":1,"comment":"fix"}]}`},
+	}
+
+	for _, tc := range cases {
+		if err := updateSettingsMap(map[string]any{tc.setting: false}); err != nil {
+			t.Fatalf("disable %s: %v", tc.setting, err)
+		}
+		rec := doReq(tc.method, tc.target, tc.body)
+		if rec.Code != http.StatusForbidden {
+			t.Errorf("%s %s with %s=false: got status %d, want 403 (body: %s)", tc.method, tc.target, tc.setting, rec.Code, rec.Body.String())
+		}
+		if err := updateSettingsMap(map[string]any{tc.setting: true}); err != nil {
+			t.Fatalf("re-enable %s: %v", tc.setting, err)
+		}
+	}
+
+	// /api/prgrok/pr is shared with AgentReview: disabling PRGrok alone must not block it,
+	// while disabling both PRGrok and AgentReview returns 403.
+	if err := updateSettingsMap(map[string]any{
+		SettingCodeGrokPRGrok:      false,
+		SettingCodeGrokAgentReview: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if rec := doReq(http.MethodGet, "/api/prgrok/pr?number=1", ""); rec.Code == http.StatusForbidden {
+		t.Errorf("/api/prgrok/pr should stay reachable when AgentReview is enabled, got 403: %s", rec.Body.String())
+	}
+	if err := updateSettingsMap(map[string]any{SettingCodeGrokAgentReview: false}); err != nil {
+		t.Fatal(err)
+	}
+	if rec := doReq(http.MethodGet, "/api/prgrok/pr?number=1", ""); rec.Code != http.StatusForbidden {
+		t.Errorf("/api/prgrok/pr should return 403 when both PRGrok and AgentReview are disabled, got %d", rec.Code)
+	}
+}
+

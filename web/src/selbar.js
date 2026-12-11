@@ -6,6 +6,7 @@ import { render, toPos, rowFor } from './renderer.js';
 import { findReferences } from './lsp.js';
 import { fitStatus } from './status.js';
 import { domToMarkdown, getFragmentPlainText, getFragmentHtml, getMarkdownRangeLines, getDocRaw } from './markdown.js';
+import { CODEGROK_KEYS, isCodeGrokFeatureEnabled } from './codegrok-features.js';
 
 /* While code is selected, the left of the status bar trades its navigation
    buttons for actions on the selection, and hands them back once the selection
@@ -330,6 +331,7 @@ export function runSelectionAction(act, triggerBtn = null, override = null) {
       }
     }
     if (act === 'queue-thread') {
+      if (!isCodeGrokFeatureEnabled(S.settings, CODEGROK_KEYS.queueThread)) return false;
       const d = doc_();
       if (d && queueHandler) {
         const line = d.cur || 1;
@@ -389,7 +391,7 @@ export function runSelectionAction(act, triggerBtn = null, override = null) {
     if (!threadHandler) return false;
     threadHandler(target);
   } else if (act === 'queue-thread') {
-    if (!queueHandler) return false;
+    if (!queueHandler || !isCodeGrokFeatureEnabled(S.settings, CODEGROK_KEYS.queueThread)) return false;
     queueHandler(target);
   } else if (act === 'review-comment') {
     if (!reviewHandler) return false;
@@ -444,6 +446,7 @@ function openSelMenu(x, y, keep = (item) => true) {
   menu.replaceChildren();
   for (const item of SEL_MENU_ITEMS) {
     if (!keep(item)) continue;
+    if (item.sel === 'queue-thread' && !isCodeGrokFeatureEnabled(S.settings, CODEGROK_KEYS.queueThread)) continue;
     if (isPreview && item.forCode) continue;
     if (!isPreview && item.forPreview) continue;
     if (item.forMarkdown && !isMdDoc && !isPreview) continue;

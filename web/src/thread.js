@@ -6,6 +6,7 @@ import { openFile } from './tabs.js';
 import { setThreadHandler, setQueueHandler, hideSelectionBar } from './selbar.js';
 import { showRightInspector } from './inspector.js';
 import { registerAgentPicker, reloadWorkspace, syncAgentSelection } from './agent.js';
+import { CODEGROK_KEYS, isCodeGrokFeatureEnabled } from './codegrok-features.js';
 
 /* A thread is a long-running conversation with the coding harness, kept on the
    server. It starts from a spot in the code but is not limited to it: the
@@ -369,6 +370,10 @@ function thrParseLines(text) {
 function thrRenderQueue() {
   const el = thrEl.queue;
   if (!el) return;
+  if (!isCodeGrokFeatureEnabled(S.settings, CODEGROK_KEYS.queueThread)) {
+    el.hidden = true;
+    return;
+  }
   el.hidden = !thr.queue.length;
   el.replaceChildren();
   thr.queue.forEach((q, i) => {
@@ -405,9 +410,22 @@ function thrCloseQueueForm() {
   thrEl.qhint.textContent = 'Enter to queue, Esc to cancel';
 }
 
+function thrSyncQueueFeature() {
+  const enabled = isCodeGrokFeatureEnabled(S.settings, CODEGROK_KEYS.queueThread);
+  const btn = $('[data-sel="queue-thread"]');
+  if (btn) btn.hidden = !enabled || !thr.avail;
+  if (!enabled) {
+    if (thrEl.qform) thrCloseQueueForm();
+    if (thrEl.queue) thrEl.queue.hidden = true;
+  } else if (thr.queue.length) {
+    thrRenderQueue();
+  }
+}
+
 /* Opens the inline queue box for info's file and lines, in the open thread or a
    new workspace thread. Nothing is sent until Send. */
 export function queueThread(info) {
+  if (!isCodeGrokFeatureEnabled(S.settings, CODEGROK_KEYS.queueThread)) return;
   if (!thr.avail) { showToast('!', 'Threads need a coding harness: run px0 without -no-agent'); return; }
   if (!thr.cur && !thr.draft) {
     thr.opening = null;
@@ -609,7 +627,7 @@ function thrRenderState() {
   thrEl.del.hidden = !thr.cur;
   thrEl.stop.hidden = !running;
   thrEl.send.disabled = running || thr.sending;
-  const q = thr.queue.length;
+  const q = isCodeGrokFeatureEnabled(S.settings, CODEGROK_KEYS.queueThread) ? thr.queue.length : 0;
   thrEl.hint.textContent = running ? 'Working. You can send the next message once it replies.'
     : q ? 'Send ships ' + q + ' queued ' + (q === 1 ? 'command' : 'commands') + (thrEl.input.value.trim() ? ' and your message' : '')
     : 'Enter to send, Shift+Enter for a new line';
@@ -726,7 +744,7 @@ export function draftThread(message, info) {
 
 async function thrSend() {
   const message = thrEl.input.value.trim();
-  const queue = thr.queue.slice(); // first queued is first sent
+  const queue = isCodeGrokFeatureEnabled(S.settings, CODEGROK_KEYS.queueThread) ? thr.queue.slice() : []; // first queued is first sent
   if ((!message && !queue.length) || thr.sending || thrRunning()) return;
   thr.sending = true;
   thrEl.send.disabled = true;
@@ -886,10 +904,14 @@ export function initThreads() {
   });
   on('threads:shown', () => { if (!thr.cur && !thr.draft) thrShow('list'); thrDrawList(); });
 
+  on('codegrok:features-changed', thrSyncQueueFeature);
+  thrSyncQueueFeature();
+
   // Threads exist whenever a harness manager does; -no-agent removes them.
   api('/api/threads').then(j => {
     thr.avail = true;
     $('#tab-threads').hidden = false;
+    thrSyncQueueFeature();
     thr.list = j.threads || [];
     thrDrawList();
     thrConnectList();

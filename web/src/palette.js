@@ -61,6 +61,7 @@ export const COMMANDS = [
     if (d) copyToClipboard(d.path, `Copied ${d.path}`);
   } },
   { name: withKeys('Preferences: Open Settings (UI) ({Mod+,})'), run: () => openSettings('ui') },
+  { name: 'Preferences: Open CodeGrok Settings', run: () => openSettings('ui', 'CodeGrok') },
   { name: 'Preferences: Open Settings (JSON)', run: () => openSettings('json') },
   { name: 'Go to File…', run: () => openPalette('file') },
   { name: 'Go to Symbol in File…', run: () => openPalette('symbol') },

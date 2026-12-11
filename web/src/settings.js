@@ -1,11 +1,21 @@
 // web/src/settings.js
 import { $, $$, esc, S, api, apiPost, apiPostJson } from './state.js';
+import { emit } from './bus.js';
 import { showToast } from './ui.js';
 import { applyEditorTypography, toggleWordWrap, toggleLineNumbers } from './renderer.js';
 import { setTheme, listThemes } from './theme.js';
 import { chooseThemePreference, DEFAULT_THEME } from './theme-preference.js';
 import { setLayoutPref } from './diff.js';
 import { setVimModeEnabled, showVimHelp } from './vim.js';
+import {
+  CODEGROK_CATEGORY,
+  CODEGROK_MASTER_KEY,
+  CODEGROK_FEATURE_KEYS,
+  CODEGROK_SCHEMA,
+  isCodeGrokSettingKey,
+  isCodeGrokSettingTrue,
+  countEnabledCodeGrokFeatures,
+} from './codegrok-features.js';
 
 export let settingsModalEl = null;
 const BUILTIN_SCHEMA = [
@@ -283,6 +293,7 @@ const BUILTIN_SCHEMA = [
     type: "boolean",
     default: false
   },
+  ...CODEGROK_SCHEMA,
   {
     key: "server.basePath",
     title: "Base Path",
@@ -318,6 +329,7 @@ const COMMONLY_USED_KEYS = new Set([
   'search.smartCase',
   'lsp.hover.enabled',
   'agent.harness',
+  CODEGROK_MASTER_KEY,
 ]);
 
 export function isAutoRevealEnabled() {
@@ -357,9 +369,14 @@ export async function loadSettings() {
   }
 }
 
-export function applySettingLive(key, val) {
+export function applySettingLive(key, val, deferCodeGrok = false) {
   if (!S.settings) S.settings = {};
   S.settings[key] = val;
+
+  if (isCodeGrokSettingKey(key)) {
+    if (!deferCodeGrok) emit('codegrok:features-changed', { key, value: val });
+    return;
+  }
 
   switch (key) {
     case 'editor.fontSize':
@@ -453,8 +470,9 @@ export function applySettingLive(key, val) {
 export function applyAllSettingsLive() {
   if (!S.settings) return;
   for (const [k, v] of Object.entries(S.settings)) {
-    applySettingLive(k, v);
+    applySettingLive(k, v, true);
   }
+  emit('codegrok:features-changed', { all: true });
 }
 
 export function openSettings(mode = 'ui', category = null, highlightKey = null) {
@@ -625,6 +643,26 @@ function renderSettingsList() {
     return;
   }
 
+  const masterOn = isCodeGrokSettingTrue(currentSettings, CODEGROK_MASTER_KEY);
+  let bannerHtml = '';
+  if (!q && activeSettingsCategory === CODEGROK_CATEGORY) {
+    const counts = countEnabledCodeGrokFeatures(currentSettings);
+    const summaryText = counts.masterOn
+      ? `${counts.enabled} of ${counts.total} features enabled`
+      : `All ${counts.total} features paused by master switch (${counts.individualOn} toggled on)`;
+    bannerHtml = `
+      <div class="codegrok-settings-banner">
+        <div class="codegrok-banner-info">
+          <div class="codegrok-banner-title">CodeGrok &amp; Code Understanding Features</div>
+          <div class="codegrok-banner-sub">${esc(summaryText)}</div>
+        </div>
+        <div class="codegrok-banner-actions">
+          <button type="button" class="settings-btn-secondary btn-codegrok-enable-all" title="Enable master switch and every CodeGrok feature">Enable All</button>
+          <button type="button" class="settings-btn-secondary btn-codegrok-disable-all" title="Disable every individual CodeGrok feature">Disable All</button>
+        </div>
+      </div>`;
+  }
+
   const html = items.map(item => {
     const key = item.key || item.Key;
     const title = item.title || item.Title || key;
@@ -737,14 +775,25 @@ function renderSettingsList() {
       ? `<button class="settings-reset-btn" data-reset="${esc(key)}" title="Reset to default (${esc(String(def))})">Reset</button>`
       : '';
 
-    const extraAction = (key === 'editor.vimMode') ? `
+    let extraAction = '';
+    if (key === 'editor.vimMode') {
+      extraAction = `
       <div style="margin: 6px 0 2px;">
         <button type="button" class="settings-btn-link btn-vim-cheatsheet-trigger" style="cursor:pointer;font-size:11.5px;display:inline-flex;align-items:center;gap:4px;color:var(--accent-fg);">
           <span>View Vim Keybindings Cheat Sheet</span><kbd class="footer-kbd" style="font-size:10px;">?</kbd>
         </button>
-      </div>` : '';
+      </div>`;
+    } else if (key === CODEGROK_MASTER_KEY && (q || activeSettingsCategory !== CODEGROK_CATEGORY)) {
+      extraAction = `
+      <div style="margin: 6px 0 2px;">
+        <button type="button" class="settings-btn-link btn-open-codegrok-cat" style="cursor:pointer;font-size:11.5px;display:inline-flex;align-items:center;gap:4px;color:var(--accent-fg);">
+          <span>Configure individual CodeGrok features &rarr;</span>
+        </button>
+      </div>`;
+    }
 
-    const cardClass = `settings-card${modClass}${type === 'textarea' ? ' settings-card-textarea' : ''}`;
+    const pausedByMaster = !masterOn && isCodeGrokSettingKey(key) && key !== CODEGROK_MASTER_KEY;
+    const cardClass = `settings-card${modClass}${pausedByMaster ? ' is-master-disabled' : ''}${type === 'textarea' ? ' settings-card-textarea' : ''}`;
 
     return `
       <div class="${cardClass}" data-setting="${esc(key)}">
@@ -754,6 +803,7 @@ function renderSettingsList() {
             <span class="settings-card-key">${esc(key)}</span>
             <span class="settings-tag tag-cat">${esc(cat)}</span>
             <span class="settings-tag tag-type">${esc(type)}</span>
+            ${pausedByMaster ? `<span class="settings-tag tag-paused">Paused by master switch</span>` : ''}
           </div>
           <div class="settings-card-desc">${esc(desc)}</div>
           ${aptValuesHtml}
@@ -772,7 +822,7 @@ function renderSettingsList() {
     `;
   }).join('');
 
-  container.innerHTML = html;
+  container.innerHTML = bannerHtml + html;
 }
 
 let pendingSettingsChanges = {};
@@ -870,6 +920,34 @@ async function handleResetSetting(key) {
   const def = settingsData.defaults ? settingsData.defaults[key] : undefined;
   if (def !== undefined) {
     await handleSettingChange(key, def);
+  }
+}
+
+async function handleCodeGrokBulkToggle(enableAll) {
+  if (!settingsData.settings) settingsData.settings = {};
+  if (!S.settings) S.settings = {};
+  const updates = {};
+  // Keep master switch enabled in both cases so after Disable All a user can
+  // immediately re-enable any single feature without a second click.
+  updates[CODEGROK_MASTER_KEY] = true;
+  for (const key of CODEGROK_FEATURE_KEYS) {
+    updates[key] = enableAll;
+  }
+  for (const [k, v] of Object.entries(updates)) {
+    settingsData.settings[k] = v;
+    S.settings[k] = v;
+    delete pendingSettingsChanges[k];
+  }
+  emit('codegrok:features-changed', { all: true });
+  renderSettingsList();
+  try {
+    setSaveStatus('saving');
+    const res = await apiPostJson('/api/settings', updates);
+    if (res.raw) settingsData.raw = res.raw;
+    setSaveStatus('saved', enableAll ? 'All CodeGrok features enabled' : 'All CodeGrok features disabled');
+  } catch (err) {
+    console.error('Failed to update CodeGrok settings:', err);
+    setSaveStatus('error', 'Failed to save: ' + (err.message || 'unknown error'));
   }
 }
 
@@ -1082,6 +1160,22 @@ function initSettingsDOM() {
       const vimHelpBtn = e.target.closest('.btn-vim-cheatsheet-trigger');
       if (vimHelpBtn) {
         showVimHelp();
+        return;
+      }
+      if (e.target.closest('.btn-codegrok-enable-all')) {
+        handleCodeGrokBulkToggle(true);
+        return;
+      }
+      if (e.target.closest('.btn-codegrok-disable-all')) {
+        handleCodeGrokBulkToggle(false);
+        return;
+      }
+      if (e.target.closest('.btn-open-codegrok-cat')) {
+        activeSettingsCategory = CODEGROK_CATEGORY;
+        settingsFilterQuery = '';
+        if (searchInput) searchInput.value = '';
+        renderSettingsNav();
+        renderSettingsList();
         return;
       }
     });

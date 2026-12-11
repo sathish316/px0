@@ -13,10 +13,12 @@
 //   destroy()       release everything (GPU, listeners, timers)
 // A menu item is { label, run, checked?, disabled? }, or { header } / { sep: true }.
 
-import { $, api } from './state.js';
+import { $, S, api } from './state.js';
+import { on } from './bus.js';
 import { layout, render } from './renderer.js';
 import { showToast } from './ui.js';
 import { registerCodeCity } from './codecity.js';
+import { CODEGROK_KEYS, isCodeGrokFeatureEnabled } from './codegrok-features.js';
 
 /** @type {Map<string, {id: string, mount: (stage: HTMLElement, env: any) => any}>} */
 const renderers = new Map();
@@ -92,6 +94,7 @@ function closeMenus() {
 }
 
 function togglePickMenu() {
+  if (!isCodeGrokFeatureEnabled(S.settings, CODEGROK_KEYS.visualizations)) return;
   const menu = pickMenu(), btn = menuBtn();
   if (!menu || !btn) return;
   if (!menu.hidden) { closeMenus(); return; }
@@ -169,6 +172,7 @@ async function loadVisualizer(refresh) {
 }
 
 export async function openVisualizer(id) {
+  if (!isCodeGrokFeatureEnabled(S.settings, CODEGROK_KEYS.visualizations)) return;
   const def = renderers.get(id);
   if (!def) return;
   if (activeId) teardown();
@@ -207,6 +211,22 @@ export function closeVisualizer() {
   render();
 }
 
+function vizLoadList() {
+  api('/api/viz/list').then(j => { available = j.visualizers || []; }).catch(() => {});
+}
+
+function vizSyncFeature() {
+  const enabled = isCodeGrokFeatureEnabled(S.settings, CODEGROK_KEYS.visualizations);
+  const btn = menuBtn();
+  if (btn) btn.hidden = !enabled;
+  if (!enabled) {
+    closeMenus();
+    if (activeId) closeVisualizer();
+  } else if (!available.length) {
+    vizLoadList();
+  }
+}
+
 export function initViz() {
   registerCodeCity(registerVisualizer);
 
@@ -217,7 +237,8 @@ export function initViz() {
   });
   addEventListener('resize', closeMenus);
 
-  api('/api/viz/list').then(j => { available = j.visualizers || []; }).catch(() => {});
+  on('codegrok:features-changed', vizSyncFeature);
+  vizSyncFeature();
 
   const ro = new ResizeObserver(() => instance?.resize?.());
   const stage = $('#viz-stage');

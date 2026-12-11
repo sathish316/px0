@@ -30,6 +30,8 @@ export function hideRightInspector() {
 }
 
 export function setRightInspectorTab(tab) {
+  const tabBtn = $(`.inspector-tab[data-itab="${tab}"]`);
+  if (tabBtn && tabBtn.hidden) tab = firstInspectorTab();
   if (tab !== 'search') cancelSearch();
   $$('.inspector-tab').forEach(b => b.classList.toggle('active', b.dataset.itab === tab));
   $('#pane-right-refs')?.classList.toggle('active', tab === 'refs');

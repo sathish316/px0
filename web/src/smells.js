@@ -4,13 +4,15 @@
 // server runs one detector per smell on the open file (STATIC and LSP answer at once,
 // LLM runs an agent thread) and the answers fill the Results box. Fix opens an unsent
 // thread with the findings and the file, so you pick the harness and model and press Send.
-import { $, esc, doc_, api, apiPostJson } from './state.js';
+import { $, esc, S, doc_, api, apiPostJson } from './state.js';
 import { on } from './bus.js';
 import { showToast } from './ui.js';
 import { draftThread } from './thread.js';
 import { jumpToSourceLine } from './tabs.js';
 import { filterCatalog } from './refactor-filter.js';
 import { placeholders } from './refactor.js';
+import { firstInspectorTab, setRightInspectorTab, fitInspectorTabs } from './inspector.js';
+import { CODEGROK_KEYS, isCodeGrokFeatureEnabled } from './codegrok-features.js';
 
 const PREVIEW_CHARS = 110;
 const POLL_MS = 1500;
@@ -248,12 +250,29 @@ function startFix(only) {
   draftThread(fixMessage(d.path, present), { path: d.path, l1: 1, l2: Math.max(1, d.total || 1) });
 }
 
+function smSyncFeature() {
+  const enabled = isCodeGrokFeatureEnabled(S.settings, CODEGROK_KEYS.smells);
+  const tab = $('#tab-smells');
+  if (tab) tab.hidden = !enabled;
+  if (!enabled) {
+    stopPolling();
+    if (paneActive()) setRightInspectorTab(firstInspectorTab());
+  }
+  fitInspectorTabs();
+}
+
 export function initSmells() {
   const root = pane();
   if (!root) return;
 
-  const load = () => { if (!sm.loaded) loadSmellCatalog(false); drawTarget(); };
+  const load = () => {
+    if (!isCodeGrokFeatureEnabled(S.settings, CODEGROK_KEYS.smells)) return;
+    if (!sm.loaded) loadSmellCatalog(false);
+    drawTarget();
+  };
   on('smells:shown', load);
+  on('codegrok:features-changed', smSyncFeature);
+  smSyncFeature();
   on('tab:activated', () => { if (paneActive()) drawTarget(); });
   if (paneActive()) load();
 

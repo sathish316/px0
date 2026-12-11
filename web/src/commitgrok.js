@@ -4,10 +4,12 @@
 // the commit you click, its explained diff in the center. The explained-diff view
 // (Explain Hunks, Explain visually, Narrate) is the one PRGrok uses: grokview.js.
 // Server side: commitgrok.go, over the same engine as prgrok.go.
-import { api, esc } from './state.js';
+import { S, api, esc } from './state.js';
+import { on } from './bus.js';
 import { layout, render } from './renderer.js';
 import { closeVisualizer } from './viz.js';
 import { closeOtherGroks, createGrokView, registerGrok } from './grokview.js';
+import { CODEGROK_KEYS, isCodeGrokFeatureEnabled } from './codegrok-features.js';
 
 const cgS = {
   open: false,
@@ -150,6 +152,7 @@ async function cgOpenCommit(sha) {
 // ---------------------------------------------------------------- open / close
 
 async function cgOpen() {
+  if (!isCodeGrokFeatureEnabled(S.settings, CODEGROK_KEYS.commitgrok)) return;
   if (cgS.open) return;
   closeVisualizer();
   closeOtherGroks('cg');
@@ -184,10 +187,19 @@ export function closeCommitGrok() {
   render();
 }
 
+function cgSyncFeature() {
+  const enabled = isCodeGrokFeatureEnabled(S.settings, CODEGROK_KEYS.commitgrok);
+  const btn = cgEl('btn-commitgrok');
+  if (btn) btn.hidden = !enabled;
+  if (!enabled && cgS.open) closeCommitGrok();
+}
+
 export function initCommitGrok() {
   cgView.mount(cgEl('commitgrokview'));
   registerGrok('cg', closeCommitGrok);
   cgEl('btn-commitgrok')?.addEventListener('click', () => (cgS.open ? closeCommitGrok() : cgOpen()));
+  on('codegrok:features-changed', cgSyncFeature);
+  cgSyncFeature();
   cgEl('cg-refresh').onclick = async () => {
     try { cgS.info = await api('/api/commitgrok/info'); cgFillBranches(); } catch { /* keep the old list */ }
     cgLoadList(cgS.list.page);

@@ -17,6 +17,7 @@ import { render } from './renderer.js';
 import { setInline, rowTop } from './inline.js';
 import { renderMermaidBlocks } from './mermaid.js';
 import { closeOtherGroks, createGrokView, registerGrok } from './grokview.js';
+import { CODEGROK_KEYS, isCodeGrokFeatureEnabled } from './codegrok-features.js';
 
 const cdgS = {
   open: false,
@@ -132,6 +133,7 @@ function cdgFollowTab() {
 // ---------------------------------------------------------------- open / close
 
 function openCodeGrok() {
+  if (!isCodeGrokFeatureEnabled(S.settings, CODEGROK_KEYS.inline)) return;
   if (cdgS.open) return;
   if (!doc_()) {
     showToast('!', 'Open a file first, then use CodeGrok to explain it');
@@ -158,10 +160,19 @@ export function closeCodeGrok() {
   render();
 }
 
+function cdgSyncFeature() {
+  const enabled = isCodeGrokFeatureEnabled(S.settings, CODEGROK_KEYS.inline);
+  const btn = cdgEl('btn-codegrok');
+  if (btn) btn.hidden = !enabled;
+  if (!enabled && cdgS.open) closeCodeGrok();
+}
+
 export function initCodeGrok() {
   cdgView.mount(cdgEl('codegrokbar'));
   registerGrok('cdg', closeCodeGrok);
   cdgEl('btn-codegrok')?.addEventListener('click', () => (cdgS.open ? closeCodeGrok() : openCodeGrok()));
+  on('codegrok:features-changed', cdgSyncFeature);
+  cdgSyncFeature();
   on('tab:activated', () => { if (cdgS.open && doc_()?.path !== cdgS.path) cdgFollowTab(); });
   const gone = () => { if (cdgS.open && !cdgDoc()) cdgFollowTab(); };
   on('tab:closed', gone);

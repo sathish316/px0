@@ -6,12 +6,14 @@
 // are drawn in the diff where they belong. Each comment can be accepted, rejected,
 // edited or simplified, and the lot is published to GitHub from the bar on top.
 // Server side: agentreview.go; prompt: prgrok/prompts/agentreview.prompt.md.
-import { api, apiPostJson, esc } from './state.js';
+import { S, api, apiPostJson, esc } from './state.js';
+import { on } from './bus.js';
 import { layout, render } from './renderer.js';
 import { closeVisualizer } from './viz.js';
 import { closeOtherGroks, registerGrok } from './grokview.js';
 import { showToast } from './ui.js';
 import { draftThread } from './thread.js';
+import { CODEGROK_KEYS, isCodeGrokFeatureEnabled } from './codegrok-features.js';
 
 const ar = {
   open: false,
@@ -416,6 +418,7 @@ async function publish() {
 // ---------------------------------------------------------------- open / close
 
 async function arOpen() {
+  if (!isCodeGrokFeatureEnabled(S.settings, CODEGROK_KEYS.agentreview)) return;
   if (ar.open) return;
   closeVisualizer();
   closeOtherGroks('ar');
@@ -454,9 +457,18 @@ export function closeAgentReview() {
   render();
 }
 
+function arSyncFeature() {
+  const enabled = isCodeGrokFeatureEnabled(S.settings, CODEGROK_KEYS.agentreview);
+  const btn = $id('btn-agentreview');
+  if (btn) btn.hidden = !enabled;
+  if (!enabled && ar.open) closeAgentReview();
+}
+
 export function initAgentReview() {
   registerGrok('ar', closeAgentReview);
   $id('btn-agentreview')?.addEventListener('click', () => (ar.open ? closeAgentReview() : arOpen()));
+  on('codegrok:features-changed', arSyncFeature);
+  arSyncFeature();
   $id('ar-form')?.addEventListener('submit', e => { e.preventDefault(); arSearch(); });
   $id('ar-list')?.addEventListener('click', e => {
     const b = e.target.closest('.prg-pr');
