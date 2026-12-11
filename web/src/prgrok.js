@@ -35,6 +35,7 @@ async function prgLoadList(page = 1) {
   const seq = ++prgS.listSeq;
   const list = prgEl('prg-list');
   list.innerHTML = '<div class="prg-empty">Loading pull requests...</div>';
+  for (const id of ['first', 'prev', 'next', 'last']) prgEl(`prg-${id}`).disabled = true;
   try {
     const r = await api('/api/prgrok/prs', { page, state: prgEl('prg-state').value || 'open' });
     if (seq !== prgS.listSeq) return;
@@ -43,13 +44,13 @@ async function prgLoadList(page = 1) {
   } catch (e) {
     if (seq !== prgS.listSeq) return;
     list.innerHTML = `<div class="prg-empty prg-error">${esc(e.message)}</div>`;
-    prgEl('prg-prev').disabled = prgEl('prg-next').disabled = true;
+    for (const id of ['first', 'prev', 'next', 'last']) prgEl(`prg-${id}`).disabled = true;
     prgEl('prg-page').textContent = '';
   }
 }
 
 function prgDrawList() {
-  const { items, page, hasMore } = prgS.list;
+  const { items, page, hasMore, lastPage } = prgS.list;
   const list = prgEl('prg-list');
   if (!items.length) list.innerHTML = '<div class="prg-empty">No pull requests.</div>';
   else {
@@ -61,9 +62,9 @@ function prgDrawList() {
         <span class="prg-pr-sub">${esc(p.author)}${p.source ? ' &middot; ' + esc(p.source) + ' &rarr; ' + esc(p.dest) : ''}</span>
       </button>`).join('');
   }
-  prgEl('prg-prev').disabled = page <= 1;
-  prgEl('prg-next').disabled = !hasMore;
-  prgEl('prg-page').textContent = `Page ${page}`;
+  prgEl('prg-first').disabled = prgEl('prg-prev').disabled = page <= 1;
+  prgEl('prg-last').disabled = prgEl('prg-next').disabled = !hasMore;
+  prgEl('prg-page').textContent = lastPage ? `Page ${page} of ${lastPage}` : `Page ${page}`;
 }
 
 // ---------------------------------------------------------------- opening a PR
@@ -134,6 +135,8 @@ export function initPRGrok() {
   prgEl('btn-prgrok')?.addEventListener('click', () => (prgS.open ? closePRGrok() : prgOpen()));
   prgEl('prg-refresh').onclick = () => prgLoadList(prgS.list.page);
   prgEl('prg-state').onchange = () => prgLoadList(1);
+  prgEl('prg-first').onclick = () => prgLoadList(1);
+  prgEl('prg-last').onclick = () => prgLoadList(prgS.list.lastPage || -1);
   prgEl('prg-prev').onclick = () => prgLoadList(Math.max(1, prgS.list.page - 1));
   prgEl('prg-next').onclick = () => prgLoadList(prgS.list.page + 1);
   prgEl('prg-list').addEventListener('click', e => {

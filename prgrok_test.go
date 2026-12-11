@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -391,5 +392,54 @@ func TestPRGrokFinishUsesOutputFile(t *testing.T) {
 	// Stdout JSON is the fallback when the agent could not write the file.
 	if res, errMsg := s.prgFinish(newJob(""), prgOutcome{Stdout: `{"overall":"x","files":[]}`}); errMsg != "" || res.Overall != "x" {
 		t.Errorf("fallback = %+v %q", res, errMsg)
+	}
+}
+
+func TestPRGrokLastPageMetadata(t *testing.T) {
+	if got := prgLinkLastPage(`Link: <https://api.github.com/x?per_page=10&page=2>; rel="next", <https://api.github.com/x?per_page=10&page=17>; rel="last"`); got != 17 {
+		t.Fatalf("last = %d", got)
+	}
+	for _, raw := range []string{`{"size":21}`, `{"data":{"pagination":{"totalPages":3}}}`, `{"data":{"totalCount":30}}`} {
+		if got := prgBitbucketLastPage([]byte(raw)); got != 3 {
+			t.Errorf("%s: last = %d", raw, got)
+		}
+	}
+}
+
+func TestPRGrokLastPageWithoutTotal(t *testing.T) {
+	orig := prgExec
+	defer func() { prgExec = orig }()
+	for _, total := range []int{0, 1, 10, 11, 40, 73} {
+		calls := 0
+		prgExec = func(_ context.Context, _ string, _ string, args ...string) ([]byte, error) {
+			calls++
+			page := 1
+			for _, arg := range args {
+				if strings.HasPrefix(arg, "page=") {
+					fmt.Sscanf(arg, "page=%d", &page)
+				}
+			}
+			rows := []map[string]any{}
+			for n := (page - 1) * prgPageSize; n < total && n < page*prgPageSize; n++ {
+				rows = append(rows, map[string]any{"number": n + 1})
+			}
+			head := "HTTP/2.0 200 OK\r\n"
+			if page*prgPageSize < total {
+				head += "Link: <https://api.github.com/x?page=2>; rel=\"next\"\r\n"
+			}
+			body, _ := json.Marshal(rows)
+			return append([]byte(head+"\r\n"), body...), nil
+		}
+		got, err := prgListPRs(context.Background(), ".", prgRepo{Provider: "github"}, -1, "open")
+		want := max(1, (total+prgPageSize-1)/prgPageSize)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Page != want || got.LastPage != want || got.HasMore {
+			t.Fatalf("total %d: %+v", total, got)
+		}
+		if calls > 10 {
+			t.Fatalf("too many calls: %d", calls)
+		}
 	}
 }

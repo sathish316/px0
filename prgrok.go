@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -168,10 +169,11 @@ type prgPR struct {
 }
 
 type prgPRList struct {
-	Items   []prgPR `json:"items"`
-	Page    int     `json:"page"`
-	HasMore bool    `json:"hasMore"`
-	State   string  `json:"state"`
+	Items    []prgPR `json:"items"`
+	Page     int     `json:"page"`
+	HasMore  bool    `json:"hasMore"`
+	LastPage int     `json:"lastPage,omitempty"`
+	State    string  `json:"state"`
 }
 
 type prgPRMeta struct {
@@ -188,6 +190,9 @@ func prgStates(provider string) []string {
 }
 
 func prgListPRs(ctx context.Context, root string, r prgRepo, page int, state string) (*prgPRList, error) {
+	if page == -1 {
+		return prgLastPRPage(ctx, root, r, state)
+	}
 	if page < 1 {
 		page = 1
 	}
@@ -202,6 +207,7 @@ func prgListPRs(ctx context.Context, root string, r prgRepo, page int, state str
 		}
 		head, body := prgSplitHTTP(raw)
 		out.HasMore = strings.Contains(head, `rel="next"`)
+		out.LastPage = prgLinkLastPage(head)
 		var items []map[string]any
 		if err := json.Unmarshal(body, &items); err != nil {
 			return nil, fmt.Errorf("unexpected gh output: %v", err)
@@ -224,6 +230,7 @@ func prgListPRs(ctx context.Context, root string, r prgRepo, page int, state str
 			return nil, err
 		}
 		out.HasMore = more
+		out.LastPage = prgBitbucketLastPage(raw)
 		for _, it := range items {
 			out.Items = append(out.Items, prgBitbucketPR(it))
 		}
@@ -233,10 +240,108 @@ func prgListPRs(ctx context.Context, root string, r prgRepo, page int, state str
 	default:
 		return nil, errors.New(prgNoProvider(r))
 	}
+	if !out.HasMore && out.LastPage == 0 {
+		out.LastPage = page
+	}
+	if out.LastPage > 0 {
+		out.HasMore = page < out.LastPage
+	}
 	if out.Items == nil {
 		out.Items = []prgPR{}
 	}
 	return out, nil
+}
+
+// Prefer provider pagination metadata; older CLI versions may omit totals.
+func prgLinkLastPage(header string) int {
+	for _, link := range strings.Split(header, ",") {
+		if !strings.Contains(link, `rel="last"`) {
+			continue
+		}
+		start, end := strings.Index(link, "<"), strings.Index(link, ">")
+		if start < 0 || end <= start {
+			continue
+		}
+		u, err := url.Parse(link[start+1 : end])
+		if err != nil {
+			continue
+		}
+		page, _ := strconv.Atoi(u.Query().Get("page"))
+		return page
+	}
+	return 0
+}
+
+func prgBitbucketLastPage(raw []byte) int {
+	var obj map[string]any
+	if json.Unmarshal(raw, &obj) != nil {
+		return 0
+	}
+	var visit func(map[string]any) int
+	visit = func(m map[string]any) int {
+		for _, key := range []string{"lastPage", "totalPages"} {
+			n, _ := strconv.Atoi(dig(m, key))
+			if n > 0 {
+				return n
+			}
+		}
+		for _, key := range []string{"size", "total", "totalCount"} {
+			n, err := strconv.Atoi(dig(m, key))
+			if err == nil && n >= 0 {
+				return max(1, (n+prgPageSize-1)/prgPageSize)
+			}
+		}
+		for _, key := range []string{"data", "pagination", "meta"} {
+			if child, ok := m[key].(map[string]any); ok {
+				if n := visit(child); n > 0 {
+					return n
+				}
+			}
+		}
+		return 0
+	}
+	return visit(obj)
+}
+
+// Locate the final nonempty page with logarithmic CLI calls when no total is supplied.
+func prgLastPRPage(ctx context.Context, root string, r prgRepo, state string) (*prgPRList, error) {
+	first, err := prgListPRs(ctx, root, r, 1, state)
+	if err != nil {
+		return nil, err
+	}
+	if first.LastPage > 0 {
+		return prgListPRs(ctx, root, r, first.LastPage, state)
+	}
+	low, high, best := 1, 2, first
+	for {
+		next, err := prgListPRs(ctx, root, r, high, state)
+		if err != nil {
+			return nil, err
+		}
+		if len(next.Items) == 0 {
+			break
+		}
+		low, best = high, next
+		if !next.HasMore {
+			best.LastPage = low
+			return best, nil
+		}
+		high *= 2
+	}
+	for high-low > 1 {
+		mid := low + (high-low)/2
+		next, err := prgListPRs(ctx, root, r, mid, state)
+		if err != nil {
+			return nil, err
+		}
+		if len(next.Items) == 0 {
+			high = mid
+		} else {
+			low, best = mid, next
+		}
+	}
+	best.LastPage, best.HasMore = low, false
+	return best, nil
 }
 
 func prgNoProvider(r prgRepo) string {

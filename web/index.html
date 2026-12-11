@@ -35,9 +35,11 @@
       </div>
       <div id="prg-list" class="prg-list"></div>
       <div class="prg-pager">
-        <button id="prg-prev" class="footer-btn" disabled>&#9664; Prev</button>
+        <button id="prg-first" class="footer-btn" title="First page" aria-label="First page" disabled>&lt;&lt;</button>
+        <button id="prg-prev" class="footer-btn" title="Previous page" aria-label="Previous page" disabled>&lt;</button>
         <span id="prg-page" class="prg-page"></span>
-        <button id="prg-next" class="footer-btn" disabled>Next &#9654;</button>
+        <button id="prg-next" class="footer-btn" title="Next page" aria-label="Next page" disabled>&gt;</button>
+        <button id="prg-last" class="footer-btn" title="Last page" aria-label="Last page" disabled>&gt;&gt;</button>
       </div>
     </div>
     <!-- CommitGrok commit list (web/src/commitgrok.js); replaces the explorer while CommitGrok is open -->

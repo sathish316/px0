@@ -40,3 +40,5 @@ Results are saved so that leaving a file and coming back, or reopening the PR, i
 ## Prompts
 
 The prompts, and the JSON each action takes in and must return, are plain files you can edit: [`prgrok/prompts/`](../../prgrok/prompts/README.md). In dev mode (`start-dev.sh`) they are re-read on every run.
+
+The PR list pager provides `<<` (first page), `<` (previous), `>` (next), and `>>` (last). Page boundaries come from GitHub `gh api` Link headers or Bitbucket `twg` pagination metadata. When a CLI omits the total, the last-page action locates it using paginated CLI queries.
