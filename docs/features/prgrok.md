@@ -18,6 +18,7 @@ The left pane shows 10 pull requests per page with **Prev** and **Next**, and a 
 Bitbucket projects get two filters instead:
 
 - **Type** is a multiselect of Draft, Open, Merged and Declined, plus All. It defaults to Open and Draft (every open PR). "Open" means a non-draft open PR; a draft is an open PR flagged as a draft. Picking several types queries each one and merges the results by last update, so a page can hold more than 10 PRs.
+- **Sort** is Latest first (the default) or Earliest first. PRs are ordered by number, which follows creation order, across the whole list rather than just the page on screen. Earliest first reads the list from the other end, so it makes a few more twg calls per page.
 - **Author** lists the authors on the page you are looking at and defaults to All authors. It filters that page only; the choice stays when you change page.
 
 ## Reading a PR

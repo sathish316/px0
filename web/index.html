@@ -31,6 +31,10 @@
       <div class="prg-panel-head">
         <span id="prg-repo" class="prg-repo"></span>
         <select id="prg-state" class="prg-select" title="Pull request state" aria-label="Pull request state"></select>
+        <select id="prg-sort" class="prg-select" title="Sort pull requests" aria-label="Sort pull requests" hidden>
+          <option value="latest">Latest first</option>
+          <option value="earliest">Earliest first</option>
+        </select>
         <button id="prg-refresh" class="mini" title="Reload pull requests" aria-label="Reload pull requests">&#8635;</button>
       </div>
       <!-- Bitbucket only: type multiselect (server side) and author filter (current page) -->

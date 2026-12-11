@@ -49,7 +49,8 @@ async function prgLoadList(page = 1) {
   for (const id of ['first', 'prev', 'next', 'last']) prgEl(`prg-${id}`).disabled = true;
   try {
     const state = prgIsBitbucket() ? prgS.types.join(',') : prgEl('prg-state').value || 'open';
-    const r = await api('/api/prgrok/prs', { page, state });
+    const sort = prgIsBitbucket() ? prgEl('prg-sort').value : '';
+    const r = await api('/api/prgrok/prs', { page, state, sort });
     if (seq !== prgS.listSeq) return;
     prgS.list = r;
     prgDrawAuthors();
@@ -153,6 +154,7 @@ async function prgOpen() {
   prgEl('prg-repo').textContent = info.repo ? `${info.provider === 'bitbucket' ? 'Bitbucket' : 'GitHub'} ${info.repo}` : 'PRGrok';
   const bb = prgIsBitbucket();
   prgEl('prg-state').hidden = bb;
+  prgEl('prg-sort').hidden = !bb;
   prgEl('prg-filters').hidden = !bb;
   if (bb) prgDrawTypes();
   else prgEl('prg-state').innerHTML = (info.states || ['open']).map(s => `<option value="${s}">${prgLabel(s)}</option>`).join('');
@@ -196,6 +198,7 @@ export function initPRGrok() {
   prgSyncFeature();
   prgEl('prg-refresh').onclick = () => prgLoadList(prgS.list.page);
   prgEl('prg-state').onchange = () => prgLoadList(1);
+  prgEl('prg-sort').onchange = () => prgLoadList(1);
   prgEl('prg-types-menu').addEventListener('change', e => prgToggleType(e.target.value, e.target.checked));
   prgEl('prg-author').onchange = e => { prgS.author = e.target.value; prgDrawList(); };
   document.addEventListener('click', e => { if (!prgEl('prg-types').contains(e.target)) prgEl('prg-types').open = false; });

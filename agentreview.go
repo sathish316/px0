@@ -292,7 +292,7 @@ func arParsePRList(raw []byte) ([]prgPR, error) {
 func arSearch(ctx context.Context, root string, repo prgRepo, q string) ([]prgPR, error) {
 	q = strings.TrimSpace(q)
 	if q == "" {
-		l, err := prgListPRs(ctx, root, repo, 1, "open")
+		l, err := prgListPRs(ctx, root, repo, 1, "open", "")
 		if err != nil {
 			return nil, err
 		}
