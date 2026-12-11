@@ -12,6 +12,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import zlib from 'node:zlib';
+import { findBun } from './bun.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -20,18 +21,9 @@ const srcDir = path.join(rootDir, 'web', 'src');
 const entryFile = path.join(srcDir, 'main.js');
 const outFile = path.join(rootDir, 'web', 'app.js');
 
-function hasBun() {
-  try {
-    execFileSync('bun', ['--version'], { stdio: 'ignore' });
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-function buildWithBun() {
+function buildWithBun(bun) {
   console.log('[build-web] Bundling with Bun...');
-  execFileSync('bun', [
+  execFileSync(bun, [
     'build',
     entryFile,
     `--outfile=${outFile}`,
@@ -140,8 +132,9 @@ function compressVendorAssets() {
 
 function run() {
   const start = Date.now();
-  if (hasBun()) {
-    buildWithBun();
+  const bun = findBun();
+  if (bun) {
+    buildWithBun(bun);
   } else {
     buildWithNode();
   }

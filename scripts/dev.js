@@ -14,6 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { findBun } from './bun.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 let args = process.argv.slice(2);
@@ -26,7 +27,8 @@ const tag = (m) => console.log(`\x1b[36m[dev]\x1b[0m ${m}`);
 function run(cmd, cmdArgs) {
   return spawnSync(cmd, cmdArgs, { cwd: root, stdio: 'inherit' }).status === 0;
 }
-const buildWeb = () => run('node', ['scripts/build-web.js']);
+const bun = findBun();
+const buildWeb = () => run(bun || process.execPath, ['scripts/build-web.js']);
 const buildGo = () => run('go', ['build', '-o', bin, '.']);
 
 function electronBin() {

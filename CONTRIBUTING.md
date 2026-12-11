@@ -28,6 +28,8 @@ Have an idea to make reading and navigating code faster or smoother?
 
 ## Review and Implementation Process
 
+For local hot reload, run `./start-dev.sh [repo]` in a browser or `./start-ide-dev.sh [repo]` in Electron. Web builds use Bun when available, checking PATH, `$BUN_INSTALL/bin`, and `~/.bun/bin`. This also handles a broken Bun shim on PATH. Node.js is still used to launch the dev runner; without Bun, web builds use the Node.js fallback.
+
 1. Review: Maintainers evaluate every issue against px0's design philosophy (simplicity, single-binary distribution, minimal resource consumption, speed).
 1. Assessment: We determine whether the proposal is apt, feasible, and aligned with the project roadmap.
 1. Execution: If approved, we formulate prompt specifications and task plans, and our AI agents implement, test, benchmark, and release the changes.
