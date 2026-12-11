@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 )
@@ -310,7 +309,7 @@ func TestPRGrokListGitHub(t *testing.T) {
 		return []byte("HTTP/2.0 200 OK\r\nLink: <https://api.github.com/x?page=2>; rel=\"next\"\r\n\r\n" +
 			`[{"number":7,"title":"T","user":{"login":"me"},"state":"open","head":{"ref":"feat"},"base":{"ref":"main"},"html_url":"u","updated_at":"now","draft":true}]`), nil
 	}
-	l, err := prgListPRs(context.Background(), ".", prgRepo{Provider: "github", Owner: "o", Repo: "r"}, 1, "open", "")
+	l, err := prgListPRs(context.Background(), ".", prgRepo{Provider: "github", Owner: "o", Repo: "r"}, 1, "open")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -331,7 +330,7 @@ func TestPRGrokListBitbucketShapes(t *testing.T) {
 		`[{"id":3,"title":"T","state":"OPEN","author":{"display_name":"A"},"source":{"branch":{"name":"s"}},"destination":{"branch":{"name":"d"}},"links":{"html":{"href":"u"}}}]`,
 	} {
 		prgExec = func(context.Context, string, string, ...string) ([]byte, error) { return []byte(out), nil }
-		l, err := prgListPRs(context.Background(), ".", prgRepo{Provider: "bitbucket", Owner: "w", Repo: "r"}, 1, "open", "")
+		l, err := prgListPRs(context.Background(), ".", prgRepo{Provider: "bitbucket", Owner: "w", Repo: "r"}, 1, "open")
 		if err != nil || len(l.Items) != 1 || l.Items[0].Number != 3 || l.Items[0].Author != "A" || l.Items[0].Dest != "d" || l.Items[0].State != "open" {
 			t.Fatalf("out=%s list=%+v err=%v", out, l, err)
 		}
@@ -339,7 +338,7 @@ func TestPRGrokListBitbucketShapes(t *testing.T) {
 	prgExec = func(context.Context, string, string, ...string) ([]byte, error) {
 		return []byte(`{"ok":false,"error":{"code":"AUTH_INVALID","message":"Authentication failed."}}`), nil
 	}
-	if _, err := prgListPRs(context.Background(), ".", prgRepo{Provider: "bitbucket"}, 1, "open", ""); err == nil || !strings.Contains(err.Error(), "Authentication failed") {
+	if _, err := prgListPRs(context.Background(), ".", prgRepo{Provider: "bitbucket"}, 1, "open"); err == nil || !strings.Contains(err.Error(), "Authentication failed") {
 		t.Errorf("auth error not surfaced: %v", err)
 	}
 }
@@ -371,15 +370,15 @@ func TestPRGrokListBitbucketTypes(t *testing.T) {
 		ids    []int
 		states []string
 	}{
-		{"draft,open", []int{2, 1}, []string{"OPEN"}},
+		{"draft,open", []int{1, 2}, []string{"OPEN"}},
 		{"open", []int{1}, []string{"OPEN"}},
 		{"draft", []int{2}, []string{"OPEN"}},
-		{"", []int{2, 1}, []string{"OPEN"}},
+		{"", []int{1, 2}, []string{"OPEN"}},
 		{"merged,open", []int{3, 1}, []string{"OPEN", "MERGED"}},
-		{"all", []int{4, 3, 2, 1}, []string{"OPEN", "MERGED", "DECLINED"}},
+		{"all", []int{4, 3, 1, 2}, []string{"OPEN", "MERGED", "DECLINED"}},
 	} {
 		states = nil
-		l, err := prgListPRs(context.Background(), ".", repo, 1, prgNormalizeState("bitbucket", c.state), "")
+		l, err := prgListPRs(context.Background(), ".", repo, 1, prgNormalizeState("bitbucket", c.state))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -396,74 +395,6 @@ func TestPRGrokListBitbucketTypes(t *testing.T) {
 	}
 	if got := prgNormalizeState("github", "bogus"); got != "open" {
 		t.Errorf("github normalize = %q", got)
-	}
-}
-
-// Earliest first re-pages twg's newest-first list: 25 PRs are 3 pages either
-// way, but page 1 is the 10 oldest (PRs 1-10) and only the last page is short.
-func TestPRGrokListBitbucketEarliestFirst(t *testing.T) {
-	orig := prgExec
-	defer func() { prgExec = orig }()
-	const total = 25
-	for _, withTotals := range []bool{true, false} {
-		var pages []int
-		prgExec = func(_ context.Context, _ string, _ string, args ...string) ([]byte, error) {
-			p := 0
-			for i, a := range args {
-				if a == "--page" {
-					p, _ = strconv.Atoi(args[i+1])
-				}
-			}
-			pages = append(pages, p)
-			var rows []string
-			for n := total - (p-1)*prgPageSize; n > total-p*prgPageSize && n >= 1; n-- {
-				rows = append(rows, fmt.Sprintf(`{"id":%d,"state":"OPEN"}`, n))
-			}
-			meta := ""
-			if withTotals {
-				meta = `,"totalPages":3`
-			}
-			return []byte(`{"values":[` + strings.Join(rows, ",") + `]` + meta + `}`), nil
-		}
-		repo := prgRepo{Provider: "bitbucket", Owner: "w", Repo: "r"}
-		ids := func(l *prgPRList) (out []int) {
-			for _, it := range l.Items {
-				out = append(out, it.Number)
-			}
-			return
-		}
-		seq := func(from, to int) (out []int) {
-			for n := from; n <= to; n++ {
-				out = append(out, n)
-			}
-			return
-		}
-		for _, c := range []struct {
-			page int
-			want []int
-			more bool
-		}{
-			{1, seq(1, 10), true},
-			{2, seq(11, 20), true},
-			{3, seq(21, 25), false},
-			{-1, seq(21, 25), false},
-		} {
-			l, err := prgListPRs(context.Background(), ".", repo, c.page, "open", prgOrderEarliest)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if !slices.Equal(ids(l), c.want) || l.HasMore != c.more || l.LastPage != 3 {
-				t.Errorf("totals=%v page %d: got %v more=%v last=%d; want %v more=%v last=3", withTotals, c.page, ids(l), l.HasMore, l.LastPage, c.want, c.more)
-			}
-		}
-		pages = nil
-		l, err := prgListPRs(context.Background(), ".", repo, 1, "open", prgOrderLatest)
-		if err != nil || ids(l)[0] != total || !slices.Equal(pages, []int{1}) {
-			t.Errorf("latest first: ids=%v pages=%v err=%v", ids(l), pages, err)
-		}
-	}
-	if prgNormalizeOrder("github", "earliest") != prgOrderLatest || prgNormalizeOrder("bitbucket", "bogus") != prgOrderLatest {
-		t.Error("order not normalized")
 	}
 }
 
@@ -555,7 +486,7 @@ func TestPRGrokLastPageWithoutTotal(t *testing.T) {
 			body, _ := json.Marshal(rows)
 			return append([]byte(head+"\r\n"), body...), nil
 		}
-		got, err := prgListPRs(context.Background(), ".", prgRepo{Provider: "github"}, -1, "open", "")
+		got, err := prgListPRs(context.Background(), ".", prgRepo{Provider: "github"}, -1, "open")
 		want := max(1, (total+prgPageSize-1)/prgPageSize)
 		if err != nil {
 			t.Fatal(err)

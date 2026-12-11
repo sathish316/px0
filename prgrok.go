@@ -176,7 +176,6 @@ type prgPRList struct {
 	HasMore  bool    `json:"hasMore"`
 	LastPage int     `json:"lastPage,omitempty"`
 	State    string  `json:"state"`
-	Order    string  `json:"order,omitempty"`
 }
 
 type prgPRMeta struct {
@@ -236,14 +235,14 @@ func prgNormalizeState(provider, state string) string {
 	return strings.Join(out, ",")
 }
 
-func prgListPRs(ctx context.Context, root string, r prgRepo, page int, state, order string) (*prgPRList, error) {
+func prgListPRs(ctx context.Context, root string, r prgRepo, page int, state string) (*prgPRList, error) {
 	if page == -1 {
-		return prgLastPRPage(ctx, root, r, state, order)
+		return prgLastPRPage(ctx, root, r, state)
 	}
 	if page < 1 {
 		page = 1
 	}
-	out := &prgPRList{Page: page, State: state, Order: order}
+	out := &prgPRList{Page: page, State: state}
 	switch r.Provider {
 	case "github":
 		path := fmt.Sprintf("repos/%s/%s/pulls", r.Owner, r.Repo)
@@ -273,28 +272,32 @@ func prgListPRs(ctx context.Context, root string, r prgRepo, page int, state, or
 				calls = append(calls, strings.ToUpper(t))
 			}
 		}
-		earliest := order == prgOrderEarliest
 		for _, bs := range calls {
-			res, err := prgBitbucketStream(ctx, root, r, bs, page, earliest)
+			raw, err := prgExec(ctx, root, "twg", "-o", "json", "--output-summary", "none", "bb", "pull-requests", "query",
+				"-w", r.Owner, "-r", r.Repo, "--state", bs, "--limit", strconv.Itoa(prgPageSize), "--page", strconv.Itoa(page))
 			if err != nil {
 				return nil, err
 			}
-			out.HasMore = out.HasMore || res.more
-			out.LastPage = max(out.LastPage, res.last)
-			for _, pr := range res.rows {
+			items, more, err := prgBitbucketList(raw)
+			if err != nil {
+				return nil, err
+			}
+			out.HasMore = out.HasMore || more
+			out.LastPage = max(out.LastPage, prgBitbucketLastPage(raw))
+			if len(items) > prgPageSize {
+				items = items[:prgPageSize]
+			}
+			for _, it := range items {
+				pr := prgBitbucketPR(it)
 				if pr.State == "open" && !(pr.Draft && types["draft"]) && !(!pr.Draft && types["open"]) {
 					continue
 				}
 				out.Items = append(out.Items, pr)
 			}
 		}
-		// PR numbers rise with creation time, so they order the page.
-		sort.SliceStable(out.Items, func(i, j int) bool {
-			if earliest {
-				return out.Items[i].Number < out.Items[j].Number
-			}
-			return out.Items[i].Number > out.Items[j].Number
-		})
+		if len(calls) > 1 {
+			sort.SliceStable(out.Items, func(i, j int) bool { return out.Items[i].Updated > out.Items[j].Updated })
+		}
 	default:
 		return nil, errors.New(prgNoProvider(r))
 	}
@@ -308,127 +311,6 @@ func prgListPRs(ctx context.Context, root string, r prgRepo, page int, state, or
 		out.Items = []prgPR{}
 	}
 	return out, nil
-}
-
-// Orders for the Bitbucket list. Latest first is the order twg returns (newest
-// PR on page 1); earliest first reads each query's pages from the end.
-const (
-	prgOrderLatest   = "latest"
-	prgOrderEarliest = "earliest"
-)
-
-func prgNormalizeOrder(provider, order string) string {
-	if provider == "bitbucket" && order == prgOrderEarliest {
-		return prgOrderEarliest
-	}
-	return prgOrderLatest
-}
-
-type prgBitbucketResult struct {
-	rows []prgPR
-	more bool
-	last int // last page of this query; 0 when twg does not say
-}
-
-// prgBitbucketPage runs one twg query for one Bitbucket state and page.
-func prgBitbucketPage(ctx context.Context, root string, r prgRepo, bs string, page int) (prgBitbucketResult, error) {
-	raw, err := prgExec(ctx, root, "twg", "-o", "json", "--output-summary", "none", "bb", "pull-requests", "query",
-		"-w", r.Owner, "-r", r.Repo, "--state", bs, "--limit", strconv.Itoa(prgPageSize), "--page", strconv.Itoa(page))
-	if err != nil {
-		return prgBitbucketResult{}, err
-	}
-	items, more, err := prgBitbucketList(raw)
-	if err != nil {
-		return prgBitbucketResult{}, err
-	}
-	if len(items) > prgPageSize {
-		items = items[:prgPageSize]
-	}
-	res := prgBitbucketResult{more: more, last: prgBitbucketLastPage(raw)}
-	for _, it := range items {
-		res.rows = append(res.rows, prgBitbucketPR(it))
-	}
-	return res, nil
-}
-
-// prgBitbucketStream returns one state's PRs for page `page` of the requested
-// order. Latest first is twg's own paging. Earliest first needs the list's
-// length (twg's first and last pages), then reads the one or two twg pages that
-// hold the 10 oldest PRs after the first (page-1)*10, so every page is full
-// except the last.
-func prgBitbucketStream(ctx context.Context, root string, r prgRepo, bs string, page int, earliest bool) (prgBitbucketResult, error) {
-	if !earliest {
-		return prgBitbucketPage(ctx, root, r, bs, page)
-	}
-	cache := map[int]prgBitbucketResult{}
-	get := func(p int) (prgBitbucketResult, error) {
-		if res, ok := cache[p]; ok {
-			return res, nil
-		}
-		res, err := prgBitbucketPage(ctx, root, r, bs, p)
-		cache[p] = res
-		return res, err
-	}
-	first, err := get(1)
-	if err != nil || len(first.rows) == 0 {
-		first.last = max(first.last, 1)
-		return first, err
-	}
-	last := first.last
-	if last == 0 { // twg gave no total: find the last nonempty page
-		low, high := 1, 2
-		nonEmpty := func(p int) (bool, error) {
-			res, err := get(p)
-			return len(res.rows) > 0, err
-		}
-		for {
-			ok, err := nonEmpty(high)
-			if err != nil {
-				return prgBitbucketResult{}, err
-			}
-			if !ok {
-				break
-			}
-			low, high = high, high*2
-		}
-		for high-low > 1 {
-			mid := low + (high-low)/2
-			ok, err := nonEmpty(mid)
-			if err != nil {
-				return prgBitbucketResult{}, err
-			}
-			if ok {
-				low = mid
-			} else {
-				high = mid
-			}
-		}
-		last = low
-	}
-	tail, err := get(last)
-	if err != nil {
-		return prgBitbucketResult{}, err
-	}
-	total := (last-1)*prgPageSize + len(tail.rows)
-	res := prgBitbucketResult{last: last}
-	// The wanted PRs sit at positions [from, to) counted from twg's newest.
-	lo := (page - 1) * prgPageSize
-	if lo >= total {
-		return res, nil
-	}
-	from, to := total-min(page*prgPageSize, total), total-lo
-	for tp := from/prgPageSize + 1; tp <= (to-1)/prgPageSize+1; tp++ {
-		part, err := get(tp)
-		if err != nil {
-			return prgBitbucketResult{}, err
-		}
-		for i, pr := range part.rows {
-			if pos := (tp-1)*prgPageSize + i; pos >= from && pos < to {
-				res.rows = append(res.rows, pr)
-			}
-		}
-	}
-	return res, nil
 }
 
 // Prefer provider pagination metadata; older CLI versions may omit totals.
@@ -483,17 +365,17 @@ func prgBitbucketLastPage(raw []byte) int {
 }
 
 // Locate the final nonempty page with logarithmic CLI calls when no total is supplied.
-func prgLastPRPage(ctx context.Context, root string, r prgRepo, state, order string) (*prgPRList, error) {
-	first, err := prgListPRs(ctx, root, r, 1, state, order)
+func prgLastPRPage(ctx context.Context, root string, r prgRepo, state string) (*prgPRList, error) {
+	first, err := prgListPRs(ctx, root, r, 1, state)
 	if err != nil {
 		return nil, err
 	}
 	if first.LastPage > 0 {
-		return prgListPRs(ctx, root, r, first.LastPage, state, order)
+		return prgListPRs(ctx, root, r, first.LastPage, state)
 	}
 	low, high, best := 1, 2, first
 	for {
-		next, err := prgListPRs(ctx, root, r, high, state, order)
+		next, err := prgListPRs(ctx, root, r, high, state)
 		if err != nil {
 			return nil, err
 		}
@@ -509,7 +391,7 @@ func prgLastPRPage(ctx context.Context, root string, r prgRepo, state, order str
 	}
 	for high-low > 1 {
 		mid := low + (high-low)/2
-		next, err := prgListPRs(ctx, root, r, mid, state, order)
+		next, err := prgListPRs(ctx, root, r, mid, state)
 		if err != nil {
 			return nil, err
 		}
@@ -1415,7 +1297,7 @@ func (s *Server) handlePRGrokPRs(w http.ResponseWriter, r *http.Request) {
 	}
 	page, _ := strconv.Atoi(r.URL.Query().Get("page"))
 	state := prgNormalizeState(repo.Provider, r.URL.Query().Get("state"))
-	list, err := prgListPRs(r.Context(), root, repo, page, state, prgNormalizeOrder(repo.Provider, r.URL.Query().Get("sort")))
+	list, err := prgListPRs(r.Context(), root, repo, page, state)
 	if err != nil {
 		fail(w, http.StatusBadGateway, err.Error())
 		return
