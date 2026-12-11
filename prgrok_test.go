@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -339,6 +340,61 @@ func TestPRGrokListBitbucketShapes(t *testing.T) {
 	}
 	if _, err := prgListPRs(context.Background(), ".", prgRepo{Provider: "bitbucket"}, 1, "open"); err == nil || !strings.Contains(err.Error(), "Authentication failed") {
 		t.Errorf("auth error not surfaced: %v", err)
+	}
+}
+
+// Bitbucket drafts are OPEN PRs with draft=true, so the type filter splits one
+// OPEN query into draft and open, and merged/declined each take their own query.
+func TestPRGrokListBitbucketTypes(t *testing.T) {
+	orig := prgExec
+	defer func() { prgExec = orig }()
+	rows := map[string]string{
+		"OPEN":     `{"values":[{"id":1,"state":"OPEN","author":{"display_name":"A"}},{"id":2,"state":"OPEN","draft":true,"author":{"display_name":"B"}}]}`,
+		"MERGED":   `{"values":[{"id":3,"state":"MERGED","updated_on":"2026-01-02","author":{"display_name":"A"}}],"hasNextPage":true}`,
+		"DECLINED": `{"values":[{"id":4,"state":"DECLINED","updated_on":"2026-01-03","author":{"display_name":"C"}}]}`,
+	}
+	var states []string
+	prgExec = func(_ context.Context, _ string, _ string, args ...string) ([]byte, error) {
+		for i, a := range args {
+			if a == "--state" {
+				states = append(states, args[i+1])
+				return []byte(rows[args[i+1]]), nil
+			}
+		}
+		t.Fatalf("no --state in %v", args)
+		return nil, nil
+	}
+	repo := prgRepo{Provider: "bitbucket", Owner: "w", Repo: "r"}
+	for _, c := range []struct {
+		state  string
+		ids    []int
+		states []string
+	}{
+		{"draft,open", []int{1, 2}, []string{"OPEN"}},
+		{"open", []int{1}, []string{"OPEN"}},
+		{"draft", []int{2}, []string{"OPEN"}},
+		{"", []int{1, 2}, []string{"OPEN"}},
+		{"merged,open", []int{3, 1}, []string{"OPEN", "MERGED"}},
+		{"all", []int{4, 3, 1, 2}, []string{"OPEN", "MERGED", "DECLINED"}},
+	} {
+		states = nil
+		l, err := prgListPRs(context.Background(), ".", repo, 1, prgNormalizeState("bitbucket", c.state))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var ids []int
+		for _, it := range l.Items {
+			ids = append(ids, it.Number)
+		}
+		if !slices.Equal(states, c.states) || !slices.Equal(ids, c.ids) {
+			t.Errorf("state %q: queried %v, got PRs %v; want %v, %v", c.state, states, ids, c.states, c.ids)
+		}
+	}
+	if got := prgNormalizeState("bitbucket", "open,bogus,draft"); got != "draft,open" {
+		t.Errorf("normalize = %q", got)
+	}
+	if got := prgNormalizeState("github", "bogus"); got != "open" {
+		t.Errorf("github normalize = %q", got)
 	}
 }
 

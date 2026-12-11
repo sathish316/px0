@@ -13,7 +13,12 @@ PRGrok is independent of the PR review mode (`px0 <PR URL>`): nothing is checked
 
 ## Browsing
 
-The left pane shows 10 pull requests per page with **Prev** and **Next**, and a state filter (Open, Closed, All on GitHub; Open, Merged, Declined on Bitbucket). Click one to load its diff in the center pane.
+The left pane shows 10 pull requests per page with **Prev** and **Next**, and a state filter (Open, Closed, All on GitHub). Click one to load its diff in the center pane.
+
+Bitbucket projects get two filters instead:
+
+- **Type** is a multiselect of Draft, Open, Merged and Declined, plus All. It defaults to Open and Draft (every open PR). "Open" means a non-draft open PR; a draft is an open PR flagged as a draft. Picking several types queries each one and merges the results by last update, so a page can hold more than 10 PRs.
+- **Author** lists the authors on the page you are looking at and defaults to All authors. It filters that page only; the choice stays when you change page.
 
 ## Reading a PR
 

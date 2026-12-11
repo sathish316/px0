@@ -22,6 +22,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -184,9 +186,53 @@ type prgPRMeta struct {
 
 func prgStates(provider string) []string {
 	if provider == "bitbucket" {
-		return []string{"open", "merged", "declined"}
+		return prgBitbucketTypes
 	}
 	return []string{"open", "closed", "all"}
+}
+
+// prgBitbucketTypes are the Bitbucket list filters. Bitbucket has no draft
+// state: a draft is an OPEN PR with draft=true, so "open" here means a non-draft
+// open PR and open+draft together is every open PR.
+var prgBitbucketTypes = []string{"draft", "open", "merged", "declined"}
+
+const prgBitbucketDefaultTypes = "draft,open"
+
+// prgBitbucketTypeSet reads a comma-separated type list; "all" selects every
+// type, and a list with no known type falls back to the default (open and draft).
+func prgBitbucketTypeSet(state string) map[string]bool {
+	set := map[string]bool{}
+	for _, t := range strings.Split(strings.ToLower(state), ",") {
+		t = strings.TrimSpace(t)
+		for _, k := range prgBitbucketTypes {
+			if t == k || t == "all" {
+				set[k] = true
+			}
+		}
+	}
+	if len(set) == 0 {
+		return prgBitbucketTypeSet(prgBitbucketDefaultTypes)
+	}
+	return set
+}
+
+// prgNormalizeState turns the state query parameter into the canonical form
+// prgListPRs takes: one GitHub state, or Bitbucket types in a fixed order.
+func prgNormalizeState(provider, state string) string {
+	if provider != "bitbucket" {
+		if !slices.Contains(prgStates(provider), state) {
+			return "open"
+		}
+		return state
+	}
+	set := prgBitbucketTypeSet(state)
+	var out []string
+	for _, k := range prgBitbucketTypes {
+		if set[k] {
+			out = append(out, k)
+		}
+	}
+	return strings.Join(out, ",")
 }
 
 func prgListPRs(ctx context.Context, root string, r prgRepo, page int, state string) (*prgPRList, error) {
@@ -216,26 +262,41 @@ func prgListPRs(ctx context.Context, root string, r prgRepo, page int, state str
 			out.Items = append(out.Items, prgGitHubPR(it))
 		}
 	case "bitbucket":
-		bs := map[string]string{"open": "OPEN", "merged": "MERGED", "declined": "DECLINED"}[state]
-		if bs == "" {
-			bs = "OPEN"
+		types := prgBitbucketTypeSet(state)
+		var calls []string
+		if types["open"] || types["draft"] {
+			calls = append(calls, "OPEN")
 		}
-		raw, err := prgExec(ctx, root, "twg", "-o", "json", "--output-summary", "none", "bb", "pull-requests", "query",
-			"-w", r.Owner, "-r", r.Repo, "--state", bs, "--limit", strconv.Itoa(prgPageSize), "--page", strconv.Itoa(page))
-		if err != nil {
-			return nil, err
+		for _, t := range []string{"merged", "declined"} {
+			if types[t] {
+				calls = append(calls, strings.ToUpper(t))
+			}
 		}
-		items, more, err := prgBitbucketList(raw)
-		if err != nil {
-			return nil, err
+		for _, bs := range calls {
+			raw, err := prgExec(ctx, root, "twg", "-o", "json", "--output-summary", "none", "bb", "pull-requests", "query",
+				"-w", r.Owner, "-r", r.Repo, "--state", bs, "--limit", strconv.Itoa(prgPageSize), "--page", strconv.Itoa(page))
+			if err != nil {
+				return nil, err
+			}
+			items, more, err := prgBitbucketList(raw)
+			if err != nil {
+				return nil, err
+			}
+			out.HasMore = out.HasMore || more
+			out.LastPage = max(out.LastPage, prgBitbucketLastPage(raw))
+			if len(items) > prgPageSize {
+				items = items[:prgPageSize]
+			}
+			for _, it := range items {
+				pr := prgBitbucketPR(it)
+				if pr.State == "open" && !(pr.Draft && types["draft"]) && !(!pr.Draft && types["open"]) {
+					continue
+				}
+				out.Items = append(out.Items, pr)
+			}
 		}
-		out.HasMore = more
-		out.LastPage = prgBitbucketLastPage(raw)
-		for _, it := range items {
-			out.Items = append(out.Items, prgBitbucketPR(it))
-		}
-		if len(out.Items) > prgPageSize {
-			out.Items = out.Items[:prgPageSize]
+		if len(calls) > 1 {
+			sort.SliceStable(out.Items, func(i, j int) bool { return out.Items[i].Updated > out.Items[j].Updated })
 		}
 	default:
 		return nil, errors.New(prgNoProvider(r))
@@ -401,8 +462,9 @@ func prgBitbucketPR(it map[string]any) prgPR {
 	if author == "" {
 		author = dig(it, "author", "nickname")
 	}
+	draft, _ := it["draft"].(bool)
 	return prgPR{
-		Number: id, Title: dig(it, "title"), Author: author, State: strings.ToLower(dig(it, "state")),
+		Number: id, Title: dig(it, "title"), Author: author, State: strings.ToLower(dig(it, "state")), Draft: draft,
 		Source: dig(it, "source", "branch", "name"), Dest: dig(it, "destination", "branch", "name"),
 		URL: dig(it, "links", "html", "href"), Updated: dig(it, "updated_on"),
 	}
@@ -1234,14 +1296,7 @@ func (s *Server) handlePRGrokPRs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	page, _ := strconv.Atoi(r.URL.Query().Get("page"))
-	state := r.URL.Query().Get("state")
-	valid := false
-	for _, st := range prgStates(repo.Provider) {
-		valid = valid || st == state
-	}
-	if !valid {
-		state = "open"
-	}
+	state := prgNormalizeState(repo.Provider, r.URL.Query().Get("state"))
 	list, err := prgListPRs(r.Context(), root, repo, page, state)
 	if err != nil {
 		fail(w, http.StatusBadGateway, err.Error())
@@ -1370,6 +1425,11 @@ func (s *Server) grokResult(w http.ResponseWriter, r *http.Request, resolve grok
 		fail(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	if (q.Action == "visual" && !codeGrokFeatureEnabled(SettingCodeGrokVisualDiagrams)) ||
+		(q.Action == "narrate" && !codeGrokFeatureEnabled(SettingCodeGrokNarration)) {
+		writeJSON(w, map[string]any{"cached": false})
+		return
+	}
 	subj, status, err := resolve(r.Context(), q)
 	if err != nil {
 		fail(w, status, err.Error())
@@ -1406,6 +1466,14 @@ func (s *Server) grokRun(w http.ResponseWriter, r *http.Request, root string, re
 	}
 	if err := grokValidAction(&q); err != nil {
 		fail(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if q.Action == "visual" && !codeGrokFeatureEnabled(SettingCodeGrokVisualDiagrams) {
+		fail(w, http.StatusForbidden, "Visual Explanations are disabled in CodeGrok settings")
+		return
+	}
+	if q.Action == "narrate" && !codeGrokFeatureEnabled(SettingCodeGrokNarration) {
+		fail(w, http.StatusForbidden, "Voice Narration is disabled in CodeGrok settings")
 		return
 	}
 	if s.agent == nil || s.threads == nil || s.agent.Name() == "" {

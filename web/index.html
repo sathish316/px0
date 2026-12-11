@@ -33,6 +33,14 @@
         <select id="prg-state" class="prg-select" title="Pull request state" aria-label="Pull request state"></select>
         <button id="prg-refresh" class="mini" title="Reload pull requests" aria-label="Reload pull requests">&#8635;</button>
       </div>
+      <!-- Bitbucket only: type multiselect (server side) and author filter (current page) -->
+      <div id="prg-filters" class="prg-filters" hidden>
+        <details id="prg-types" class="prg-multi">
+          <summary id="prg-types-label" title="Pull request type" aria-label="Pull request type"></summary>
+          <div id="prg-types-menu" class="prg-multi-menu"></div>
+        </details>
+        <select id="prg-author" class="prg-select" title="Author (authors on this page)" aria-label="Author"></select>
+      </div>
       <div id="prg-list" class="prg-list"></div>
       <div class="prg-pager">
         <button id="prg-first" class="footer-btn" title="First page" aria-label="First page" disabled>&lt;&lt;</button>
