@@ -1,0 +1,4 @@
+{"number": 7, "title": "Add farewell greeting", "state": "open", "draft": false,
+ "body": "Adds `Goodbye` next to `Hello` so callers can end a conversation politely.",
+ "user": {"login": "dummy-dev"}, "head": {"ref": "farewell", "sha": "1111111111111111111111111111111111111111"},
+ "base": {"ref": "main"}, "html_url": "https://github.com/dummy-org/greeter/pull/7", "updated_at": "2026-01-06T10:00:00Z"}

@@ -18,6 +18,7 @@ To keep iteration fast and avoid unnecessary delays:
 | **Build Binary** | `make build` | **~2s** | Bundles frontend (`web/app.js`) and compiles local `./px0` binary. |
 | **Fast Verification** | `make check` or `go test -short .` | **~7s** | Runs frontend validation, asset bundling, and fast Go unit tests. |
 | **Full Test Suite** | `make test` or `go test .` | **~20s** | Run once all changes are done; iterate until all tests pass before concluding. |
+| **Dummy-data check** | `make dummy-check` | **~10s** | Runs px0 with the offline dummy harness and smoke-tests every agent feature. |
 
 > [!TIP]
 > Isolated components in `internal/` can be tested in milliseconds without running the full test suite (e.g. `go test ./internal/table`, `go test ./internal/ignore`, `go test ./internal/fuzzy`, `go test ./internal/metrics` take ~5–10ms).
@@ -31,6 +32,7 @@ To keep iteration fast and avoid unnecessary delays:
   - [`internal/ignore/`](internal/ignore/): `.gitignore` parsing, fnmatch globbing, and ignore trees
   - [`internal/fuzzy/`](internal/fuzzy/): Bounded two-pass fuzzy path finder and scoring algorithm
   - [`internal/metrics/`](internal/metrics/): System resource usage, RSS, CPU sampling, and OS-specific rusage
+  Delegating work to coding harnesses (running the CLIs, background jobs, thread sessions, stream-json parsing, change tracking) lives in framework v2's [`agent_delegation_framework`](framework/agent_delegation_framework/go/README.md), the `framework/` git submodule (branch `develop-duet`). Generic delegation changes go there; px0-specific prompts and HTTP handlers stay here. Test it with `make test-framework`.
   Root files provide backward-compatible facades and type aliases. Assets are statically embedded via `//go:embed`.
 - **Frontend Architecture**: Modular ES modules reside in [`web/src/`](web/src/) and are bundled into [`web/app.js`](web/app.js) via [`scripts/build-web.js`](scripts/build-web.js). Checked via [`scripts/check-web.js`](scripts/check-web.js).
 - **Benchmark Corpus**: Heavy repositories for benchmarking live in `../bench-repos` (outside the project root) to keep workspace searches and indexers fast.

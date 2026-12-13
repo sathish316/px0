@@ -44,7 +44,7 @@ A turn is a fresh process, so continuity is carried one of two ways:
 | Native session | `claude`, `cursor-agent`, `agy`, `gemini` | px0 owns or tracks the session id. `claude`: `--session-id <uuid>` on the first turn, `--resume <uuid>` after. `agy`: captures `conversation_id` on first turn, then `--conversation <id>` every turn. `gemini`: `--session-id <uuid>` on first turn, `--resume <uuid>` after. `cursor-agent`: `create-chat` returns an id, then `--resume <id>` every turn. The harness keeps its own context, so a later turn sends only the new message. |
 | Replay | every other harness | Each turn's prompt carries the earlier turns as `User:` / `Assistant:` text, plus the files each turn changed, capped at `threadReplayMax` bytes (most recent kept). |
 
-`threadArgv` injects the session flags right after the binary (flag order does not matter to these CLIs), so the preset argv, including the model flag and permission mode, is unchanged. Only harnesses whose flags were verified are in the native list; adding one is a case in `threadArgv` and `threadNative`.
+`runTurn` hands each turn to `session.RunTurn` in framework v2's [agent_delegation_framework](../../framework/agent_delegation_framework/go/README.md). There `session.Argv` injects the session flags right after the binary (flag order does not matter to these CLIs), so the preset argv, including the model flag and permission mode, is unchanged. Only harnesses whose flags were verified are in the native list; adding one is a case in `session.Argv` and `session.Native`, in the framework.
 
 Two rules keep this honest:
 
@@ -55,12 +55,12 @@ The anchor and ground rules ("you may read and edit any file, reply with a conci
 
 ## 3. Output and Streaming
 
-`claude`, `agy`, and `gemini` are run with `--output-format stream-json`. `threadSink` reads stdout line by line and dispatches to harness-specific parsers:
+`claude`, `agy`, and `gemini` are run with `--output-format stream-json`. The framework's `stream.Decoder` reads stdout line by line and dispatches to harness-specific parsers (`stream.ParseLine`), and `threadSink` turns its events into thread deltas and tool lines:
 
-- `claude` (`parseClaudeEvent`): assistant text blocks and tool uses (`toolLabel`).
-- `agy` (`parseAgyEvent`): `step_update` text deltas stream tokens live; `step_update` tool calls stream step labels in real time.
-- `gemini` (`parseGeminiEvent`): assistant message deltas stream tokens live; `tool_use` events stream step labels in real time.
-- Every other harness has its stdout treated as the reply, line by line. stderr goes to a `tailBuffer` and is appended to the error only when the turn failed with no reply.
+- `claude`: assistant text blocks and tool uses (`stream.ToolLabel`).
+- `agy`: `step_update` text deltas stream tokens live; `step_update` tool calls stream step labels in real time.
+- `gemini`: assistant message deltas stream tokens live; `tool_use` events stream step labels in real time.
+- Every other harness has its stdout treated as the reply, line by line. stderr is kept as a tail (the harness `Result.Stderr`) and is appended to the error only when the turn failed with no reply.
 
 The feed is Server-Sent Events at `/api/threads/stream`:
 

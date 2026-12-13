@@ -1,0 +1,8 @@
+[
+  {"number": 7, "title": "Add farewell greeting", "state": "open", "draft": false,
+   "user": {"login": "dummy-dev"}, "head": {"ref": "farewell", "sha": "1111111111111111111111111111111111111111"},
+   "base": {"ref": "main"}, "html_url": "https://github.com/dummy-org/greeter/pull/7", "updated_at": "2026-01-06T10:00:00Z"},
+  {"number": 6, "title": "Document the package", "state": "open", "draft": true,
+   "user": {"login": "dummy-dev"}, "head": {"ref": "docs", "sha": "2222222222222222222222222222222222222222"},
+   "base": {"ref": "main"}, "html_url": "https://github.com/dummy-org/greeter/pull/6", "updated_at": "2026-01-05T12:00:00Z"}
+]

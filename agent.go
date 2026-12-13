@@ -9,13 +9,13 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
-	"time"
 
-	"github.com/px0-ai/harness"
+	"github.com/sathish316/agentapps_framework_v2/agent_delegation_framework/go/changes"
+	"github.com/sathish316/agentapps_framework_v2/agent_delegation_framework/go/delegate"
+	"github.com/sathish316/agentapps_framework_v2/agent_delegation_framework/go/harness"
 )
 
 // Editing through a coding harness. px0 never authors a change itself: it
@@ -24,7 +24,9 @@ import (
 // harness exits. The harness edits; px0 stays the reader that knows exactly
 // when to look again.
 //
-// Harnesses are discovered and executed using github.com/px0-ai/harness.
+// Harnesses are discovered, run and tracked with the delegation framework in
+// framework/agent_delegation_framework/go (agentapps_framework_v2): its harness
+// package finds and runs them, and its delegate.Manager keeps the background jobs.
 // Discovery alone never enables editing: running a general-purpose agent
 // over a workspace is a decision the user makes once, and it is remembered
 // in the settings file rather than a flag.
@@ -44,13 +46,6 @@ type agentHarness struct {
 	Model     string   `json:"model,omitempty"`
 }
 
-// agentRange anchors a range on a file for overlap checks.
-type agentRange struct {
-	path string
-	l1   int
-	l2   int
-}
-
 // agentBatchItem represents one instruction anchored to a file range.
 type agentBatchItem struct {
 	Abs         string `json:"-"`
@@ -60,8 +55,9 @@ type agentBatchItem struct {
 	Instruction string `json:"instruction"`
 }
 
-// agentJob represents a single background editing task dispatched to an AI coding harness.
-// It tracks real-time progress, log outputs, duration, affected files, and cancellation handlers.
+// agentJob is what the edit UI polls: one background run of a coding harness,
+// started by px0 and tracked by the delegation framework's job manager (or an
+// inline edit's thread turn presented in the same shape).
 type agentJob struct {
 	ID         int64            `json:"id"`                   // Unique monotonic job identifier
 	Harness    string           `json:"harness"`              // Name of the harness executing this job
@@ -78,13 +74,24 @@ type agentJob struct {
 	ThreadID   string           `json:"threadId,omitempty"`   // The thread this edit runs as, when it runs as one
 	BatchCount int              `json:"batchCount,omitempty"` // Number of items in batch review edit
 	Items      []agentBatchItem `json:"items,omitempty"`      // Detailed batch items if multi-file edit
+}
 
-	ranges []agentRange
-	l1, l2 int
-	cancel context.CancelFunc
-	out    *tailBuffer
-	stderr *tailBuffer
-	start  time.Time
+// agentJobMeta is what px0 hangs on a delegate.Job to show it as an agentJob.
+type agentJobMeta struct {
+	Path, Lines string
+	BatchCount  int
+	Items       []agentBatchItem
+}
+
+// agentJobFrom presents a delegation job in the shape the edit UI polls.
+func agentJobFrom(j delegate.Job) *agentJob {
+	meta, _ := j.Meta.(agentJobMeta)
+	return &agentJob{
+		ID: j.ID, Harness: j.Harness, Path: meta.Path, Lines: meta.Lines,
+		Running: j.Running, Error: j.Error, Log: j.Stdout, Stdout: j.Stdout, Stderr: j.Stderr,
+		Changed: j.Changed, Ms: j.Duration.Milliseconds(), Tracked: j.Tracked,
+		BatchCount: meta.BatchCount, Items: meta.Items,
+	}
 }
 
 var (
@@ -94,24 +101,20 @@ var (
 	errAgentNone  = errors.New("no coding harness is selected")
 )
 
-// lineStreamer forwards complete lines to w with a prefix in real time,
-// while also storing the raw bytes into a tailBuffer.
+// lineStreamer forwards complete lines to w with a prefix in real time. The
+// job manager keeps the output tails; this only echoes them to the terminal.
 type lineStreamer struct {
 	mu     sync.Mutex
-	buf    *tailBuffer
 	prefix string
 	line   []byte
 	w      io.Writer
 }
 
-func newLineStreamer(buf *tailBuffer, prefix string, w io.Writer) *lineStreamer {
-	return &lineStreamer{buf: buf, prefix: prefix, w: w}
+func newLineStreamer(prefix string, w io.Writer) *lineStreamer {
+	return &lineStreamer{prefix: prefix, w: w}
 }
 
 func (s *lineStreamer) Write(p []byte) (int, error) {
-	if s.buf != nil {
-		s.buf.Write(p)
-	}
 	if s.w == nil || uiQuiet {
 		return len(p), nil
 	}
@@ -152,9 +155,12 @@ type agentManager struct {
 	args     []string          // resolved argv, nil when nothing is selected
 	pinned   bool              // -agent was given, so the UI cannot change it
 	models   map[string]string // harness name -> selected model
-	jobs     map[int64]*agentJob
-	seq      int64
 	onEdit   func()
+
+	// jobs runs prompt and edit jobs in the background: the delegation
+	// framework's job manager. Every job id, including the ids of inline edits
+	// that run as threads, comes from its sequence.
+	jobs *delegate.Manager
 
 	// Set by the thread manager: inline and batch edits run as threads.
 	threadJob    func(id int64) *agentJob // id 0 means the most recent
@@ -171,6 +177,15 @@ func newAgentManager(root, flagSpec string, lsp *lspManager) (*agentManager, err
 		lsp:    lsp,
 		models: map[string]string{},
 	}
+	m.jobs = delegate.New(delegate.Options{
+		Tracker: changes.Funcs{
+			TrackedFunc:  func() bool { return gitAvailable(root) },
+			SnapshotFunc: func() changes.Snapshot { return worktreeSnapshot(root) },
+		},
+		Timeout:   agentTimeout,
+		LogBytes:  agentLogBytes,
+		OnChanged: func(_ int64, changed []string) { m.settle(changed) },
+	})
 	s := readSettings()
 	if s.Models != nil {
 		for k, v := range s.Models {
@@ -357,28 +372,15 @@ func (m *agentManager) Job(id int64) *agentJob {
 	if m == nil {
 		return nil
 	}
-	m.mu.Lock()
-	j := m.jobs[id]
-	if id == 0 {
-		for _, cand := range m.jobs {
-			if j == nil || cand.ID > j.ID {
-				j = cand
-			}
-		}
-	}
 	var cp *agentJob
-	if j != nil {
-		c := *j
-		c.Log = j.out.String()
-		c.Stdout = c.Log
-		if j.stderr != nil {
-			c.Stderr = j.stderr.String()
+	if id == 0 {
+		if j, ok := m.jobs.Latest(); ok {
+			cp = agentJobFrom(j)
 		}
-		if c.Running {
-			c.Ms = time.Since(j.start).Milliseconds()
-		}
-		cp = &c
+	} else if j, ok := m.jobs.Get(id); ok {
+		cp = agentJobFrom(j)
 	}
+	m.mu.Lock()
 	lookup := m.threadJob
 	m.mu.Unlock()
 
@@ -394,50 +396,13 @@ func (m *agentManager) Job(id int64) *agentJob {
 
 // nextJobID hands out an id from the sequence every job shares.
 func (m *agentManager) nextJobID() int64 {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.seq++
-	return m.seq
+	return m.jobs.NextID()
 }
 
-// anyRunningLocked reports whether any job is still in flight. Callers hold m.mu.
-func (m *agentManager) anyRunningLocked() bool {
-	for _, j := range m.jobs {
-		if j.Running {
-			return true
-		}
-	}
-	return false
-}
-
-// overlapLocked reports whether a running job already touches rel within
-// [l1,l2]. Different paths, or disjoint ranges on the same path, are free to
-// run at the same time. Callers hold m.mu.
-// findOverlappingJobLocked returns the running job that touches rel within [l1, l2],
-// or nil if none overlaps. Callers hold m.mu.
-func (m *agentManager) findOverlappingJobLocked(rel string, l1, l2 int) *agentJob {
-	for _, j := range m.jobs {
-		if !j.Running {
-			continue
-		}
-		if len(j.ranges) > 0 {
-			for _, r := range j.ranges {
-				if r.path == rel && l1 <= r.l2 && r.l1 <= l2 {
-					return j
-				}
-			}
-		} else if j.Path == rel && l1 <= j.l2 && j.l1 <= l2 {
-			return j
-		}
-	}
-	return nil
-}
-
-// overlapLocked reports whether a running job already touches rel within
-// [l1,l2]. Different paths, or disjoint ranges on the same path, are free to
-// run at the same time. Callers hold m.mu.
-func (m *agentManager) overlapLocked(rel string, l1, l2 int) bool {
-	return m.findOverlappingJobLocked(rel, l1, l2) != nil
+// busyMessage turns the framework's refusal into the sentence the UI shows.
+func busyMessage(b *delegate.BusyError) string {
+	loc := fmt.Sprintf("%s:%s", b.Claim.Resource, lineRef(b.Claim.From, b.Claim.To))
+	return fmt.Sprintf("an edit is already running on %s (job #%d with %s)", loc, b.Job.ID, b.Job.Harness)
 }
 
 // Start dispatches an instruction anchored to abs:l1-l2. It returns as soon as
@@ -452,12 +417,13 @@ func (m *agentManager) Start(abs, rel string, l1, l2 int, instruction string, fo
 	}}, force)
 }
 
-// StartBatch dispatches a batch of instructions anchored to one or more file ranges.
+// StartBatch dispatches a batch of instructions anchored to one or more file
+// ranges. Each range is a claim: an edit on lines another running edit holds
+// is refused, while different files, or disjoint ranges of one, run at once.
 func (m *agentManager) StartBatch(items []agentBatchItem, force bool) (*agentJob, error) {
 	if len(items) == 0 {
 		return nil, errors.New("no edits specified")
 	}
-
 	for i := range items {
 		items[i].Instruction = strings.TrimSpace(items[i].Instruction)
 		if items[i].Instruction == "" {
@@ -477,24 +443,20 @@ func (m *agentManager) StartBatch(items []agentBatchItem, force bool) (*agentJob
 		}
 	}
 
-	m.mu.Lock()
-	if m.args == nil {
-		m.mu.Unlock()
+	name, args, model := m.current()
+	if args == nil {
 		uiStatus("err", "agent", "edit dispatch refused: no coding harness selected", 0, os.Stdout)
 		return nil, errAgentNone
 	}
-	for _, it := range items {
-		if blocking := m.findOverlappingJobLocked(it.Path, it.L1, it.L2); blocking != nil {
-			m.mu.Unlock()
-			loc := fmt.Sprintf("%s:%s", it.Path, lineRef(it.L1, it.L2))
-			msg := fmt.Sprintf("an edit is already running on %s (job #%d with %s)", loc, blocking.ID, blocking.Harness)
-			uiStatus("warn", "agent", "edit dispatch refused: "+msg, 0, os.Stdout)
-			return nil, fmt.Errorf("%w: %s", errAgentBusy, msg)
-		}
+	claims := make([]delegate.Claim, len(items))
+	for i, it := range items {
+		claims[i] = delegate.Claim{Resource: it.Path, From: it.L1, To: it.L2}
 	}
-	args := m.args
-	name := m.selected
-	m.mu.Unlock()
+	// Refuse early, before reading files; Submit checks again atomically.
+	if b := m.jobs.Busy(claims...); b != nil {
+		uiStatus("warn", "agent", "edit dispatch refused: "+busyMessage(b), 0, os.Stdout)
+		return nil, fmt.Errorf("%w: %s", errAgentBusy, busyMessage(b))
+	}
 
 	prepared := make([]itemWithSnippet, len(items))
 	for i, it := range items {
@@ -506,26 +468,6 @@ func (m *agentManager) StartBatch(items []agentBatchItem, force bool) (*agentJob
 		prepared[i] = itemWithSnippet{item: it, snippet: snippet}
 	}
 
-	m.mu.Lock()
-	// Re-check under lock: another dispatch may have raced between the check
-	// above and here, while this one was reading the file and git status.
-	for _, it := range items {
-		if blocking := m.findOverlappingJobLocked(it.Path, it.L1, it.L2); blocking != nil {
-			m.mu.Unlock()
-			loc := fmt.Sprintf("%s:%s", it.Path, lineRef(it.L1, it.L2))
-			msg := fmt.Sprintf("an edit is already running on %s (job #%d with %s)", loc, blocking.ID, blocking.Harness)
-			uiStatus("warn", "agent", "edit dispatch refused: "+msg, 0, os.Stdout)
-			return nil, fmt.Errorf("%w: %s", errAgentBusy, msg)
-		}
-	}
-	m.seq++
-	ctx, cancel := context.WithTimeout(context.Background(), agentTimeout)
-
-	ranges := make([]agentRange, len(items))
-	for i, it := range items {
-		ranges[i] = agentRange{path: it.Path, l1: it.L1, l2: it.L2}
-	}
-
 	allSameFile := true
 	for _, it := range items {
 		if it.Path != items[0].Path {
@@ -533,56 +475,21 @@ func (m *agentManager) StartBatch(items []agentBatchItem, force bool) (*agentJob
 			break
 		}
 	}
-
-	var displayPath, displayLines string
+	meta := agentJobMeta{BatchCount: len(items), Items: items}
 	if allSameFile {
-		displayPath = items[0].Path
+		meta.Path = items[0].Path
 		if len(items) == 1 {
-			displayLines = lineRef(items[0].L1, items[0].L2)
+			meta.Lines = lineRef(items[0].L1, items[0].L2)
 		} else {
-			displayLines = fmt.Sprintf("%d edits", len(items))
+			meta.Lines = fmt.Sprintf("%d edits", len(items))
 		}
 	} else {
 		uniqueFiles := make(map[string]bool)
 		for _, it := range items {
 			uniqueFiles[it.Path] = true
 		}
-		displayPath = fmt.Sprintf("%d files", len(uniqueFiles))
-		displayLines = fmt.Sprintf("%d edits", len(items))
-	}
-
-	job := &agentJob{
-		ID:         m.seq,
-		Harness:    name,
-		Path:       displayPath,
-		Lines:      displayLines,
-		Running:    true,
-		Changed:    []string{},
-		Tracked:    gitAvailable(m.root),
-		BatchCount: len(items),
-		Items:      items,
-		ranges:     ranges,
-		l1:         items[0].L1,
-		l2:         items[0].L2,
-		out:        &tailBuffer{max: agentLogBytes},
-		stderr:     &tailBuffer{max: agentLogBytes},
-		start:      time.Now(),
-		cancel:     cancel,
-	}
-	if m.jobs == nil {
-		m.jobs = map[int64]*agentJob{}
-	}
-	m.jobs[job.ID] = job
-	modelStr := ""
-	if m.models != nil && m.models[name] != "" {
-		modelStr = fmt.Sprintf(" (%s)", m.models[name])
-	}
-	m.mu.Unlock()
-
-	if len(items) == 1 {
-		uiStatus("step", "agent", fmt.Sprintf("#%d %s%s · %s:%s  %q", job.ID, name, modelStr, items[0].Path, lineRef(items[0].L1, items[0].L2), items[0].Instruction), 0, os.Stdout)
-	} else {
-		uiStatus("step", "agent", fmt.Sprintf("#%d %s%s · batch %d edits across %s", job.ID, name, modelStr, len(items), displayPath), 0, os.Stdout)
+		meta.Path = fmt.Sprintf("%d files", len(uniqueFiles))
+		meta.Lines = fmt.Sprintf("%d edits", len(items))
 	}
 
 	var prompt string
@@ -592,123 +499,97 @@ func (m *agentManager) StartBatch(items []agentBatchItem, force bool) (*agentJob
 		prompt = agentBatchPrompt(prepared)
 	}
 
-	go m.run(ctx, cancel, job, args, prompt)
-	return m.Job(job.ID), nil
+	id := m.jobs.NextID()
+	modelStr := ""
+	if model != "" {
+		modelStr = fmt.Sprintf(" (%s)", model)
+	}
+	if len(items) == 1 {
+		uiStatus("step", "agent", fmt.Sprintf("#%d %s%s · %s:%s  %q", id, name, modelStr, items[0].Path, lineRef(items[0].L1, items[0].L2), items[0].Instruction), 0, os.Stdout)
+	} else {
+		uiStatus("step", "agent", fmt.Sprintf("#%d %s%s · batch %d edits across %s", id, name, modelStr, len(items), meta.Path), 0, os.Stdout)
+	}
+	return m.submit(id, name, args, model, meta.Path, prompt, claims, meta)
 }
 
 // StartPrompt dispatches a one-shot prompt to the selected harness with no
 // target file -- used for generating text (e.g. a commit message) rather
-// than editing code. There is no file range to anchor an overlap check
-// against, so a prompt job is never blocked by, or blocks, a file edit.
+// than editing code. There is no file range to claim, so a prompt job is
+// never blocked by, or blocks, a file edit.
 func (m *agentManager) StartPrompt(label, prompt string) (*agentJob, error) {
-	m.mu.Lock()
-	if m.args == nil {
-		m.mu.Unlock()
+	name, args, model := m.current()
+	if args == nil {
 		uiStatus("err", "agent", "prompt dispatch refused: no coding harness selected", 0, os.Stdout)
 		return nil, errAgentNone
 	}
-	args := m.args
-	name := m.selected
-	m.seq++
-	ctx, cancel := context.WithTimeout(context.Background(), agentTimeout)
-	job := &agentJob{
-		ID:      m.seq,
-		Harness: name,
-		Path:    label,
-		Running: true,
-		Changed: []string{},
-		Tracked: gitAvailable(m.root),
-		out:     &tailBuffer{max: agentLogBytes},
-		stderr:  &tailBuffer{max: agentLogBytes},
-		start:   time.Now(),
-		cancel:  cancel,
-	}
-	if m.jobs == nil {
-		m.jobs = map[int64]*agentJob{}
-	}
-	m.jobs[job.ID] = job
+	id := m.jobs.NextID()
 	modelStr := ""
-	if m.models != nil && m.models[name] != "" {
-		modelStr = fmt.Sprintf(" (%s)", m.models[name])
+	if model != "" {
+		modelStr = fmt.Sprintf(" (%s)", model)
 	}
-	m.mu.Unlock()
-
-	uiStatus("step", "agent", fmt.Sprintf("#%d %s%s · %s", job.ID, name, modelStr, label), 0, os.Stdout)
-
-	go m.run(ctx, cancel, job, args, prompt)
-	return m.Job(job.ID), nil
+	uiStatus("step", "agent", fmt.Sprintf("#%d %s%s · %s", id, name, modelStr, label), 0, os.Stdout)
+	return m.submit(id, name, args, model, label, prompt, nil, agentJobMeta{Path: label})
 }
 
-func (m *agentManager) run(ctx context.Context, cancel context.CancelFunc, job *agentJob, template []string, prompt string) {
-	defer cancel()
-	defer func() {
-		m.mu.Lock()
-		job.Running = false
-		job.Ms = time.Since(job.start).Milliseconds()
-		if job.cancel != nil {
-			job.cancel = nil
-		}
-		m.mu.Unlock()
-	}()
-
+// submit hands one prompt to the job manager, streaming the harness's output
+// to the terminal as it arrives and reporting the outcome when it exits.
+func (m *agentManager) submit(id int64, name string, args []string, model, label, prompt string, claims []delegate.Claim, meta agentJobMeta) (*agentJob, error) {
 	if uiVerbose {
-		uiVerbosePrompt(job.ID, job.Harness, prompt, os.Stdout)
+		uiVerbosePrompt(id, name, prompt, os.Stdout)
 	}
-
-	before := worktreeSnapshot(m.root)
-
-	stdoutStreamer := newLineStreamer(job.out, uiFaint("│", os.Stdout), os.Stdout)
-	stderrStreamer := newLineStreamer(job.stderr, uiDim("│", os.Stdout), os.Stdout)
-
-	res := harness.Run(ctx, harness.Command{Name: job.Harness, Args: template}, prompt, harness.Options{
-		Dir:      m.root,
-		Timeout:  agentTimeout,
-		LogBytes: agentLogBytes,
-		Stdout:   stdoutStreamer,
-		Stderr:   stderrStreamer,
+	stdout := newLineStreamer(uiFaint("│", os.Stdout), os.Stdout)
+	stderr := newLineStreamer(uiDim("│", os.Stdout), os.Stdout)
+	_, err := m.jobs.Submit(delegate.Task{
+		ID:      id,
+		Label:   label,
+		Command: harness.Command{Name: name, Args: args, Model: model},
+		Prompt:  prompt,
+		Options: harness.Options{Dir: m.root, Timeout: agentTimeout, LogBytes: agentLogBytes, Stdout: stdout, Stderr: stderr},
+		Claims:  claims,
+		Meta:    meta,
+		OnDone: func(j delegate.Job) {
+			stdout.Flush()
+			stderr.Flush()
+			reportAgentJob(j)
+		},
 	})
-	stdoutStreamer.Flush()
-	stderrStreamer.Flush()
-	err := res.Err
-
-	changed := changedSince(m.root, before)
-	m.settle(changed)
-
-	m.mu.Lock()
-	job.Running = false
-	job.Changed = changed
-	job.Ms = res.Duration.Milliseconds()
-	if err != nil {
-		job.Error = err.Error()
+	var busy *delegate.BusyError
+	if errors.As(err, &busy) {
+		uiStatus("warn", "agent", "edit dispatch refused: "+busyMessage(busy), 0, os.Stdout)
+		return nil, fmt.Errorf("%w: %s", errAgentBusy, busyMessage(busy))
 	}
-	stdoutOutput := job.out.String()
-	stderrOutput := job.stderr.String()
-	m.mu.Unlock()
-
-	durStr := fmtDuration(time.Duration(job.Ms) * time.Millisecond)
 	if err != nil {
-		uiStatus("err", "agent", fmt.Sprintf("#%d %s failed in %s: %s", job.ID, job.Harness, durStr, err.Error()), 0, os.Stdout)
-		if trimmedErr := strings.TrimSpace(stderrOutput); trimmedErr != "" {
+		return nil, err
+	}
+	return m.Job(id), nil
+}
+
+// reportAgentJob prints how a job ended.
+func reportAgentJob(j delegate.Job) {
+	durStr := fmtDuration(j.Duration)
+	if j.Error != "" {
+		uiStatus("err", "agent", fmt.Sprintf("#%d %s failed in %s: %s", j.ID, j.Harness, durStr, j.Error), 0, os.Stdout)
+		if trimmedErr := strings.TrimSpace(j.Stderr); trimmedErr != "" {
 			uiKV("harness stderr", trimmedErr, 0, os.Stdout)
 		}
-		if trimmedOut := strings.TrimSpace(stdoutOutput); trimmedOut != "" {
+		if trimmedOut := strings.TrimSpace(j.Stdout); trimmedOut != "" {
 			uiKV("harness stdout", trimmedOut, 0, os.Stdout)
 		}
-	} else {
-		var summary string
-		switch len(changed) {
-		case 0:
-			summary = "no files changed"
-		case 1:
-			summary = fmt.Sprintf("1 file changed: %s", changed[0])
-		default:
-			summary = fmt.Sprintf("%d files changed: %s", len(changed), strings.Join(changed, ", "))
-		}
-		uiStatus("ok", "agent", fmt.Sprintf("#%d %s · %s  (%s)", job.ID, job.Harness, durStr, summary), 0, os.Stdout)
-		if len(changed) == 0 && job.Tracked {
-			if trimmedErr := strings.TrimSpace(stderrOutput); trimmedErr != "" {
-				uiKV("harness stderr", trimmedErr, 0, os.Stdout)
-			}
+		return
+	}
+	var summary string
+	switch len(j.Changed) {
+	case 0:
+		summary = "no files changed"
+	case 1:
+		summary = fmt.Sprintf("1 file changed: %s", j.Changed[0])
+	default:
+		summary = fmt.Sprintf("%d files changed: %s", len(j.Changed), strings.Join(j.Changed, ", "))
+	}
+	uiStatus("ok", "agent", fmt.Sprintf("#%d %s · %s  (%s)", j.ID, j.Harness, durStr, summary), 0, os.Stdout)
+	if len(j.Changed) == 0 && j.Tracked {
+		if trimmedErr := strings.TrimSpace(j.Stderr); trimmedErr != "" {
+			uiKV("harness stderr", trimmedErr, 0, os.Stdout)
 		}
 	}
 }
@@ -751,33 +632,20 @@ func (m *agentManager) CancelJob(id int64) bool {
 	if fromThreads && id != 0 {
 		return true
 	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
+	var targets []delegate.Job
 	if id != 0 {
-		j := m.jobs[id]
-		if j != nil && j.Running && j.cancel != nil {
-			uiStatus("warn", "agent", fmt.Sprintf("cancelled in-flight run with %s (job %d)", j.Harness, j.ID), 0, os.Stdout)
-			j.Running = false
-			j.Error = "cancelled"
-			cancel := j.cancel
-			j.cancel = nil
-			cancel()
-			return true
+		if j, ok := m.jobs.Get(id); ok {
+			targets = append(targets, j)
 		}
-		return false
+	} else {
+		targets = m.jobs.List()
 	}
 	cancelled := false
-	for _, j := range m.jobs {
-		if !j.Running || j.cancel == nil {
-			continue
+	for _, j := range targets {
+		if m.jobs.Cancel(j.ID) {
+			uiStatus("warn", "agent", fmt.Sprintf("cancelled in-flight run with %s (job %d)", j.Harness, j.ID), 0, os.Stdout)
+			cancelled = true
 		}
-		uiStatus("warn", "agent", fmt.Sprintf("cancelled in-flight run with %s (job %d)", j.Harness, j.ID), 0, os.Stdout)
-		j.Running = false
-		j.Error = "cancelled"
-		cancel := j.cancel
-		j.cancel = nil
-		cancel()
-		cancelled = true
 	}
 	return cancelled || fromThreads
 }
@@ -788,7 +656,7 @@ func (m *agentManager) Close() { m.Cancel() }
 // before the run. Asking git is the only honest answer to "what did it touch":
 // a harness routinely edits files nobody pointed it at.
 func changedSince(root string, before map[string]string) []string {
-	return changedSinceMaps(before, worktreeSnapshot(root))
+	return changes.Diff(before, worktreeSnapshot(root))
 }
 
 // worktreeSnapshot is git status with each listed file's size and mtime folded
@@ -803,28 +671,6 @@ func worktreeSnapshot(root string) map[string]string {
 		}
 	}
 	return st
-}
-
-// changedSinceMaps compares two status snapshots in both directions. Outside a
-// git repository both are nil and nothing is ever reported as changed, which is
-// why a job carries Tracked for the client to fall back on.
-func changedSinceMaps(before, after map[string]string) []string {
-	out := []string{}
-	for path, st := range after {
-		if before[path] != st {
-			out = append(out, path)
-		}
-	}
-	// A file restored to its committed state leaves the status list entirely.
-	for path := range before {
-		if _, still := after[path]; !still {
-			out = append(out, path)
-		}
-	}
-	// Map iteration order is random; sort so the job's summary and API
-	// response list the same files in the same order on every run.
-	sort.Strings(out)
-	return out
 }
 
 func lineRef(l1, l2 int) string {

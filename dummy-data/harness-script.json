@@ -1,0 +1,50 @@
+[
+  {
+    "match": "Write a git commit message",
+    "reply": "Add a review note to greet.go\n\nKeeps track of what the dummy reviewer asked for."
+  },
+  {
+    "match": "hunk by hunk.*?to this file[^`]*`([^`]+)`",
+    "tool": "Write {{1}}",
+    "write": {
+      "path": "{{1}}",
+      "content": "{\n  \"overall\": \"Adds a `Goodbye` greeting next to `Hello`, so callers can end a conversation as politely as they start one.\",\n  \"files\": [\n    {\n      \"id\": \"f0\",\n      \"summary\": \"`greet.go` gains the new `Goodbye` function.\",\n      \"hunks\": [\n        {\n          \"id\": \"f0h0\",\n          \"summary\": \"Adds `Goodbye(name)`, which mirrors `Hello` and returns a farewell string.\",\n          \"elements\": [\n            {\n              \"line\": 9,\n              \"kind\": \"function\",\n              \"name\": \"Goodbye\",\n              \"summary\": \"Returns \\\"Goodbye, <name>.\\\"; the only behavior change.\"\n            }\n          ]\n        }\n      ]\n    }\n  ]\n}"
+    },
+    "reply": "Wrote the hunk-by-hunk explanation to {{1}}."
+  },
+  {
+    "match": "\\*\\*visually\\*\\*.*?to this file[^`]*`([^`]+)`",
+    "tool": "Write {{1}}",
+    "write": {
+      "path": "{{1}}",
+      "content": "{\n  \"overall\": \"Adds a `Goodbye` greeting next to `Hello`, so callers can end a conversation as politely as they start one.\",\n  \"files\": [\n    {\n      \"id\": \"f0\",\n      \"summary\": \"`greet.go` gains the new `Goodbye` function.\",\n      \"hunks\": [\n        {\n          \"id\": \"f0h0\",\n          \"summary\": \"Adds `Goodbye(name)`, which mirrors `Hello` and returns a farewell string.\",\n          \"elements\": [\n            {\n              \"line\": 9,\n              \"kind\": \"function\",\n              \"name\": \"Goodbye\",\n              \"summary\": \"Returns \\\"Goodbye, <name>.\\\"; the only behavior change.\"\n            }\n          ]\n        }\n      ]\n    }\n  ],\n  \"diagrams\": [\n    {\n      \"type\": \"architecture\",\n      \"title\": \"The greet package\",\n      \"before\": \"flowchart LR\\n  C[Caller] --> H[Hello]\",\n      \"mermaid\": \"flowchart LR\\n  C[Caller] --> H[Hello]\\n  C --> G[Goodbye]\\n  classDef added fill:#d1fae5,stroke:#16a34a\\n  class G added\",\n      \"explanation\": \"Callers can now reach `Goodbye` (green) beside `Hello`.\"\n    }\n  ]\n}"
+    },
+    "reply": "Wrote the visual explanation to {{1}}."
+  },
+  {
+    "match": "spoken script.*?to this file[^`]*`([^`]+)`",
+    "tool": "Write {{1}}",
+    "write": {
+      "path": "{{1}}",
+      "content": "{\n  \"sections\": [\n    {\n      \"id\": \"overall\",\n      \"text\": \"So this one is small: we get a goodbye to match our hello.\"\n    },\n    {\n      \"id\": \"f0\",\n      \"text\": \"All of it lives in greet dot go.\"\n    },\n    {\n      \"id\": \"f0h0\",\n      \"text\": \"Goodbye mirrors Hello, just with a farewell instead of a greeting.\"\n    }\n  ]\n}"
+    },
+    "reply": "Wrote the talking points to {{1}}."
+  },
+  {
+    "match": "@(\\S+) lines? [0-9-]+.*### Instruction\\s+(.*)",
+    "tool": "Edit {{1}}",
+    "append": {
+      "path": "{{1}}",
+      "content": "\n// Review note: {{2}}\n"
+    },
+    "reply": "Added a review note to {{1}} saying \"{{2}}\"."
+  },
+  {
+    "match": "Batch edit|Apply these \\d+ edits together",
+    "reply": "Batch edits are not scripted in the dummy data, so nothing changed."
+  },
+  {
+    "match": "",
+    "reply": "Dummy agent, turn {{turn}} of this conversation. I read the workspace in {{cwd}} and changed nothing."
+  }
+]

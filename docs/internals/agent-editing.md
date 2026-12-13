@@ -2,14 +2,14 @@
 
 This document describes the design and implementation of px0's editing flow:
 
-- dispatch and change detection: [`agent.go`](../../agent.go)
+- dispatch and change detection: [`agent.go`](../../agent.go), on top of framework v2's [agent_delegation_framework](../../framework/agent_delegation_framework/go/README.md) (`harness` runs the CLIs, `delegate` keeps the background jobs, `changes` diffs `git status`)
 - the persisted harness choice: [`settings.go`](../../settings.go)
 - the instruction composers and footer controls: [`web/src/agent.js`](../../web/src/agent.js)
 - the selection bar and right-click menu that start an edit: [`web/src/selbar.js`](../../web/src/selbar.js)
 
 Harnesses are discovered automatically, the same way language servers are. Editing becomes available as soon as px0 finds one installed, but nothing ever runs until the user picks one, and that choice is remembered between runs. `-no-agent` removes the feature entirely; `-agent` pins a harness for scripted use and takes the choice away from the UI.
 
-> Inline and batch edits now run as [threads](threads.md). `/api/agent/edit` and `/api/agent/batch` call `threadManager.StartEdit`, which creates a thread (kind `edit` or `batch`), runs the first turn through the same harness argv, and returns an `agentJob`-shaped snapshot. `agentManager.Job` and `CancelJob` consult the thread manager through hooks, so `/api/agent/job` and `/api/agent/cancel` and the browser's polling are unchanged. The overlap guard in section 5 is enforced by `threadManager.overlappingEdit`, against running inline and batch edits only. `Start`, `StartBatch` and `run` remain for `StartPrompt` (commit messages).
+> Inline and batch edits now run as [threads](threads.md). `/api/agent/edit` and `/api/agent/batch` call `threadManager.StartEdit`, which creates a thread (kind `edit` or `batch`), runs the first turn through the same harness argv, and returns an `agentJob`-shaped snapshot. `agentManager.Job` and `CancelJob` consult the thread manager through hooks, so `/api/agent/job` and `/api/agent/cancel` and the browser's polling are unchanged. The overlap guard in section 5 is enforced by `threadManager.overlappingEdit`, against running inline and batch edits only. `Start`, `StartBatch` and `submit` remain for `StartPrompt` (commit messages); `submit` hands the run to the framework's `delegate.Manager`.
 
 ## 1. The Dispatcher Model
 
@@ -142,13 +142,13 @@ The binary is resolved before a harness can be selected, so a typo or an uninsta
 
 As the harness runs, lines from stdout and stderr are streamed in real time to the terminal stdout where px0 is running (`lineStreamer`), prefixed with `[<harness>]` so the developer can see exactly what the model is thinking, doing, and editing as it happens.
 
-Stdout and stderr are simultaneously buffered into `tailBuffer`s for the `/api/agent/job` polling API.
+Stdout and stderr are simultaneously kept as tails by the framework's `delegate.Manager` for the `/api/agent/job` polling API.
 
 A failed job comes back from `/api/agent/job` with an `error` field. The shared `request()` helper in `state.js` turns any `error` into a thrown `Error`, and attaches the parsed body as `e.body`. The poller recognises a job body there and hands it to `finish()` like any other result. The composer then shows the failure inline, under the instruction: the error line, then stderr and stdout in their own labelled blocks. A failure is never only a toast, because the harness's own output is usually the only explanation (an invalid API key, a missing login).
 
 ## 5. Overlap Guard and Uncommitted Work
 
-Several harnesses can run at once, but never on the same lines: two rewriting the same range would produce a state nobody could review afterwards. `agentManager` keeps every in-flight job in `jobs map[int64]*agentJob` rather than a single slot, and `Start` refuses a dispatch with `409` when its `path:l1-l2` intersects a job that is still `Running` on the same path (`overlapLocked`). Disjoint ranges on the same file, or edits on different files entirely, run concurrently. The client mirrors the same check before it ever calls the server, so a doomed dispatch never leaves the browser (`rangesOverlap` in `agent.js`, against every open composer box).
+Several harnesses can run at once, but never on the same lines: two rewriting the same range would produce a state nobody could review afterwards. `agentManager` hands every job to a `delegate.Manager` with one `delegate.Claim` per `path:l1-l2`, and the manager refuses a dispatch (a `*delegate.BusyError`, which px0 answers with `409`) when a claim intersects a job that is still running on the same path. Disjoint ranges on the same file, or edits on different files entirely, run concurrently. The client mirrors the same check before it ever calls the server, so a doomed dispatch never leaves the browser (`rangesOverlap` in `agent.js`, against every open composer box).
 
 Changing the harness mid-run is refused for as long as *any* job is in flight (`anyRunningLocked`), even if it wouldn't overlap: the harness choice is a single workspace-wide setting, and switching it out from under a running job would be surprising.
 
@@ -197,7 +197,7 @@ px0 dispatched the harness, so it knows when the work ended. Completion is detec
 
 ### A Second Dispatch Shape: Prompts With No File
 
-Every dispatch above is anchored to a file range. `agentManager.StartPrompt(label, prompt)` is a narrower sibling of `StartBatch` used by exactly one caller today — the sidebar git panel's **Commit with AI** (`handleGitCommitMessage` in `server.go`, [Git Awareness §9](git-integration.md)) — to have a harness write a commit message rather than edit code. It skips everything file-range-specific (no snippet read, no overlap check against `jobs`, no target path) and reuses `run()` unchanged: same spawn, same `tailBuffer` stdout/stderr capture, same `changedSince` diff (which comes back empty, since a well-behaved prompt like this never touches disk). The `agentJob` it returns is polled through the very same `/api/agent/job`, so the frontend's polling logic doesn't need to know which kind of job it's watching.
+Every dispatch above is anchored to a file range. `agentManager.StartPrompt(label, prompt)` is a narrower sibling of `StartBatch` used by exactly one caller today — the sidebar git panel's **Commit with AI** (`handleGitCommitMessage` in `server.go`, [Git Awareness §9](git-integration.md)) — to have a harness write a commit message rather than edit code. It skips everything file-range-specific (no snippet read, no overlap check against `jobs`, no target path) and reuses `submit` unchanged: same spawn through `delegate.Manager`, same stdout/stderr tails, same changed-files diff (which comes back empty, since a well-behaved prompt like this never touches disk). The `agentJob` it returns is polled through the very same `/api/agent/job`, so the frontend's polling logic doesn't need to know which kind of job it's watching.
 
 A job snapshot:
 
@@ -230,7 +230,7 @@ The explicit first-run pick matters for the same reason. Auto-enabling on discov
 
 ## 9. Limits
 
-- The job keeps the last 32 KB of each of stdout and stderr (`tailBuffer`), enough to explain a failure without holding a full transcript.
+- The job keeps the last 32 KB of each of stdout and stderr (`delegate.Options.LogBytes`), enough to explain a failure without holding a full transcript.
 - A run is abandoned after 10 minutes.
 - Changes to gitignored files are invisible to `git status`, so they are never reloaded.
 - Inline edit instructions live in memory for the life of the process. Only the harness choice is persisted, and never inside a workspace. Conversations that should persist are [threads](threads.md).

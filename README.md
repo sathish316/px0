@@ -37,12 +37,12 @@ Quick install (macOS, Linux, BSD):
 curl -fsSL https://px0.ai/install.sh | sh
 ```
 
-Build from source (requires Go 1.24+ and Node.js or Bun):
+Build from source (requires Go 1.25+ and Node.js or Bun):
 
 ```bash
-git clone https://github.com/px0-ai/px0.git
+git clone --recurse-submodules https://github.com/sathish316/px0.git
 cd px0
-make build
+make build      # fetches the framework/ submodule first if it is missing
 install -d ~/.local/bin && install px0 ~/.local/bin/
 ```
 
@@ -93,11 +93,12 @@ with zero remote setup overhead and strict read-only sandboxing
 ## Development
 
 ```bash
-git clone https://github.com/px0-ai/px0.git
+git clone --recurse-submodules https://github.com/sathish316/px0.git
 cd px0
 
 # Run tests
 make test
+make test-framework   # the agent delegation framework's own tests
 
 # Live frontend development (serves web/ assets directly from disk)
 go run . -dev .
@@ -105,6 +106,57 @@ go run . -dev .
 # Build binary
 make build
 ```
+
+### Agent delegation framework
+
+Everything px0 hands to a coding harness (inline and batch edits, threads,
+Commit with AI, PRGrok, CommitGrok) runs on
+[agent_delegation_framework](framework/agent_delegation_framework/go/README.md),
+a Go module in [AgentApps framework v2](https://github.com/sathish316/agentapps_framework_v2).
+It is the `framework/` git submodule, which follows v2's `develop-duet` branch,
+and `go.mod` points at it with a `replace`. px0 stays one static binary with no
+Node runtime.
+
+- `harness`: detects and runs the harness CLIs (was `internal/harness`).
+- `delegate`: background jobs with line-range claims, cancel and timeouts.
+- `session`: one process per thread turn, resuming the harness's own session.
+- `stream`: stream-json parsing for claude, agy and gemini.
+- `changes`: which files a job touched, from `git status`.
+
+After pulling, run `git submodule update --init` (or `make framework`) if
+`framework/` is empty. To move to the framework's latest develop-duet:
+`git submodule update --remote framework`. CI needs a `FRAMEWORK_V2_TOKEN`
+secret with read access to the framework repo while it is private.
+
+### Try it on dummy data
+
+Run every agent feature offline, with no account, network or real model:
+
+```bash
+make dummy         # px0 on a dummy workspace at http://127.0.0.1:7788
+make dummy-check   # the same, plus a smoke test of every agent feature
+```
+
+`scripts/dummy.sh` builds a small Go repo with two commits and a
+`github.com/dummy-org/greeter` origin under `.dummy/`, puts the framework's
+dummy harness first on `PATH` as `claude` (answering from
+[dummy-data/harness-script.json](dummy-data/harness-script.json)), and a fake
+`gh` that serves PR #7 from [dummy-data/gh](dummy-data/gh). Your own px0 settings
+are untouched: `HOME`, config and cache all live in `.dummy/`. The check
+(`dummy-data/check.py`) drives an inline edit, a two-turn thread that resumes
+its session, Commit with AI, PRGrok (list, load, explain, visual, narrate) and
+CommitGrok explain, and fails on the first thing that does not work.
+
+### Launchpad
+
+px0 registers itself with the shared
+[Launchpad](framework/bundled_apps/launchpad/README.md) from framework v2.
+`scripts/px0-launchpad.sh [workspace]` starts px0 in the background on
+`PX0_PORT` (default 7777) and registers [launchpad.yml](launchpad.yml) with its
+port and pid; Launchpad's Start button runs the same script and Stop ends px0.
+`make dummy` registers its run as a separate "px0 (dummy)" card. Registering
+needs Node; without it px0 still starts and prints a note. When Launchpad is
+not running, registration saves the card and Launchpad shows it on its next start.
 
 ## Benchmarks
 

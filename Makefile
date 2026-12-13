@@ -1,4 +1,4 @@
-.PHONY: all build web test dist publish clean help
+.PHONY: all build web test test-framework framework dummy dummy-check dist publish clean help
 
 VERSION ?= $(shell cat VERSION 2>/dev/null | tr -d ' \r\n')
 # Support 'make publish 0.2.0' where target argument is passed as next goal
@@ -29,27 +29,47 @@ help:
 	@echo "  make web               - bundle web assets (JS/CSS/themes)"
 	@echo "  make test              - run go test suite"
 	@echo "  make test-short        - run fast unit tests (short mode)"
+	@echo "  make test-framework    - run the delegation framework's tests (framework/ submodule)"
+	@echo "  make dummy             - run px0 on dummy data with the offline dummy harness"
+	@echo "  make dummy-check       - smoke-test every agent feature on the dummy data"
 	@echo "  make check             - bundle web assets and run fast test suite"
 	@echo "  make dist              - compile cross-platform binaries into dist/"
 	@echo "  make publish <version> - bump VERSION, commit, tag, and build dist binaries"
 	@echo "  make clean             - remove build artifacts"
 
+# The delegation framework is the framework/ submodule (agentapps_framework_v2,
+# branch develop-duet). Fetch it once after cloning.
+FRAMEWORK_MOD := framework/agent_delegation_framework/go/go.mod
+$(FRAMEWORK_MOD):
+	git submodule update --init framework
+
+framework: $(FRAMEWORK_MOD)
+
 web:
 	@echo "Bundling web assets..."
 	@node ./scripts/build-web.js
 
-build: web
+build: framework web
 	@echo "Building px0 for local system..."
 	go build -trimpath -ldflags="$(LDFLAGS)" -o px0 .
 	@echo "Built ./px0 ($$(du -h px0 | cut -f1))"
 
-test: web
+test: framework web
 	go test -v .
+
+test-framework: framework
+	cd framework/agent_delegation_framework/go && go test ./...
+
+dummy: framework web
+	./scripts/dummy.sh
+
+dummy-check: framework web
+	./scripts/dummy.sh check
 
 web-check:
 	@node ./scripts/check-web.js
 
-test-short:
+test-short: framework
 	go test -short .
 
 check: web-check web test-short
