@@ -1,0 +1,12 @@
+# launchpad.yml: how px0 shows up in the shared Launchpad (framework v2,
+# framework/bundled_apps/launchpad). scripts/px0-launchpad.sh registers it.
+id: px0
+name: px0
+description: Browser IDE for reading and reviewing code, with inline agent edits, PRGrok and CommitGrok
+category: coding
+icon: 🔍
+order: 20
+kind: web
+url: http://localhost:{port}/
+health: /api/meta
+start: scripts/px0-launchpad.sh

@@ -13,6 +13,11 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          # framework/ is a submodule of the private agentapps_framework_v2
+          # repo: FRAMEWORK_V2_TOKEN is a token that can read it.
+          submodules: true
+          token: ${{ secrets.FRAMEWORK_V2_TOKEN || github.token }}
 
       - name: Setup Go
         uses: actions/setup-go@v5
@@ -35,3 +40,6 @@ jobs:
 
       - name: Run tests
         run: go test -v ./...
+
+      - name: Run delegation framework tests
+        run: cd framework/agent_delegation_framework/go && go test ./...

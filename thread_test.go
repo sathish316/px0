@@ -8,76 +8,9 @@ import (
 	"time"
 )
 
-func TestParseClaudeEvent(t *testing.T) {
-	evs := parseClaudeEvent(`{"type":"assistant","session_id":"s1","message":{"content":[{"type":"text","text":"Looking."},{"type":"tool_use","name":"Edit","input":{"file_path":"a.go"}}]}}`)
-	kinds := []string{}
-	for _, e := range evs {
-		kinds = append(kinds, e.kind+":"+e.text)
-	}
-	want := "session: text:Looking. tool:Edit a.go"
-	if got := strings.Join(kinds, " "); got != want {
-		t.Fatalf("events = %q, want %q", got, want)
-	}
-	if evs := parseClaudeEvent(`{"type":"result","is_error":true,"result":"bad key"}`); len(evs) != 1 || evs[0].kind != "error" || evs[0].text != "bad key" {
-		t.Fatalf("error result = %+v", evs)
-	}
-	if evs := parseClaudeEvent("not json"); len(evs) != 0 {
-		t.Fatalf("non-JSON yielded %+v", evs)
-	}
-}
-
-func TestParseAgyEvent(t *testing.T) {
-	if evs := parseAgyEvent(`{"event":"init","conversation_id":"c123"}`); len(evs) != 1 || evs[0].kind != "session" || evs[0].text != "c123" {
-		t.Fatalf("agy init = %+v", evs)
-	}
-	toolLine := `{"event":"step_update","step_update":{"step_type":"tool","tool_name":"view_file","state":"ACTIVE","tool_info":{"name":"view_file","parameters":{"AbsolutePath":"/path/file.go"}}}}`
-	if evs := parseAgyEvent(toolLine); len(evs) != 1 || evs[0].kind != "tool" || evs[0].text != "view_file /path/file.go" {
-		t.Fatalf("agy tool = %+v", evs)
-	}
-	deltaLine := `{"event":"step_update","step_update":{"step_type":"agent_response","text_delta":"hello world"}}`
-	if evs := parseAgyEvent(deltaLine); len(evs) != 1 || evs[0].kind != "text" || evs[0].text != "hello world" {
-		t.Fatalf("agy delta = %+v", evs)
-	}
-	resLine := `{"event":"result","result":{"status":"SUCCESS","response":"done"}}`
-	if evs := parseAgyEvent(resLine); len(evs) != 1 || evs[0].kind != "result" || evs[0].text != "done" {
-		t.Fatalf("agy result = %+v", evs)
-	}
-}
-
-func TestParseGeminiEvent(t *testing.T) {
-	if evs := parseGeminiEvent(`{"type":"init","session_id":"s456"}`); len(evs) != 1 || evs[0].kind != "session" || evs[0].text != "s456" {
-		t.Fatalf("gemini init = %+v", evs)
-	}
-	toolLine := `{"type":"tool_use","tool_name":"read_file","parameters":{"file_path":"b.go"}}`
-	if evs := parseGeminiEvent(toolLine); len(evs) != 1 || evs[0].kind != "tool" || evs[0].text != "read_file b.go" {
-		t.Fatalf("gemini tool = %+v", evs)
-	}
-	msgLine := `{"type":"message","role":"assistant","content":"thinking...","delta":true}`
-	if evs := parseGeminiEvent(msgLine); len(evs) != 1 || evs[0].kind != "text" || evs[0].text != "thinking..." {
-		t.Fatalf("gemini message = %+v", evs)
-	}
-}
-
-func TestThreadArgv(t *testing.T) {
-	tpl := []string{"/bin/claude", "--permission-mode", "acceptEdits", "-p", "{prompt}"}
-	first := strings.Join(threadArgv("claude", tpl, "U", false), " ")
-	if !strings.Contains(first, "--session-id U") || strings.Contains(first, "--resume") || !strings.Contains(first, "stream-json") {
-		t.Fatalf("first turn argv = %s", first)
-	}
-	next := strings.Join(threadArgv("claude", tpl, "U", true), " ")
-	if !strings.Contains(next, "--resume U") || strings.Contains(next, "--session-id") {
-		t.Fatalf("resume argv = %s", next)
-	}
-	if got := strings.Join(threadArgv("cursor-agent", []string{"/bin/cursor-agent", "-p", "{prompt}"}, "C", true), " "); !strings.Contains(got, "--resume C") {
-		t.Fatalf("cursor argv = %s", got)
-	}
-	if got := threadArgv("codex", tpl, "", false); len(got) != len(tpl) {
-		t.Fatalf("unsupported harness argv changed: %v", got)
-	}
-	if tpl[1] != "--permission-mode" {
-		t.Fatal("threadArgv mutated its template")
-	}
-}
+// Parsing harness output and building session argv moved to the delegation
+// framework (framework/agent_delegation_framework/go: stream and session),
+// which tests them; the thread tests below run them end to end.
 
 func TestThreadPrompt(t *testing.T) {
 	th := &thread{Path: "main.go", L1: 3, L2: 4, Snippet: "func main() {}"}

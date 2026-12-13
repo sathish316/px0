@@ -9,6 +9,8 @@ RUN node ./scripts/build-web.js
 FROM golang:1.25-alpine AS go-builder
 WORKDIR /build
 COPY go.mod go.sum ./
+# go.mod replaces the delegation framework with the framework/ submodule.
+COPY framework/agent_delegation_framework/go/go.mod ./framework/agent_delegation_framework/go/
 RUN go mod download
 COPY . .
 # Copy generated bundle into web/

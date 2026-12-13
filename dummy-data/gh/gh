@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# A fake GitHub CLI for px0's dummy data. It answers the few `gh api` calls
+# PRGrok makes for dummy-org/greeter from the JSON next to it, and fails
+# everything else (so px0 never finds a token and never calls GitHub).
+here=$(cd "$(dirname "$0")" && pwd)
+args=" $* "
+case "$args" in
+  *" api "*"repos/dummy-org/greeter/pulls/7 "*"v3.diff"*) cat "$here/pr7.diff" ;;
+  *" api "*"repos/dummy-org/greeter/pulls/7 "*) cat "$here/pr7.json" ;;
+  *" api "*"repos/dummy-org/greeter/pulls "*)
+    printf 'HTTP/2.0 200 OK\r\nContent-Type: application/json; charset=utf-8\r\n\r\n'
+    cat "$here/prs.json" ;;
+  *) echo "dummy gh: not available offline: gh$args" >&2; exit 1 ;;
+esac

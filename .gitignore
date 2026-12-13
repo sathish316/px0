@@ -29,3 +29,4 @@ px0
 
 # Electron app mode
 electron/node_modules/
+.dummy/

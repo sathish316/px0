@@ -13,7 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/px0-ai/harness"
+	"github.com/sathish316/agentapps_framework_v2/agent_delegation_framework/go/changes"
+	"github.com/sathish316/agentapps_framework_v2/agent_delegation_framework/go/harness"
 )
 
 // writeHarness creates an executable stand-in for a coding harness, outside the
@@ -606,7 +607,7 @@ func TestChangedSinceReportsBothDirections(t *testing.T) {
 	after := map[string]string{"stays.go": "M", "new.go": "U"}
 
 	got := map[string]bool{}
-	for _, p := range changedSinceMaps(before, after) {
+	for _, p := range changes.Diff(before, after) {
 		got[p] = true
 	}
 	if got["stays.go"] {
@@ -626,7 +627,7 @@ func TestChangedSinceIsSorted(t *testing.T) {
 	before := map[string]string{"b.go": "M", "d.go": "M"}
 	after := map[string]string{"c.go": "U", "a.go": "M", "d.go": "M"}
 	for i := 0; i < 20; i++ {
-		if got := strings.Join(changedSinceMaps(before, after), ","); got != "a.go,b.go,c.go" {
+		if got := strings.Join(changes.Diff(before, after), ","); got != "a.go,b.go,c.go" {
 			t.Fatalf("changed = %q, want a.go,b.go,c.go", got)
 		}
 	}

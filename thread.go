@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -11,14 +10,15 @@ import (
 	"fmt"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/px0-ai/harness"
+	"github.com/sathish316/agentapps_framework_v2/agent_delegation_framework/go/harness"
+	"github.com/sathish316/agentapps_framework_v2/agent_delegation_framework/go/session"
+	"github.com/sathish316/agentapps_framework_v2/agent_delegation_framework/go/stream"
 )
 
 // Threads are long-running, multi-turn conversations with a coding harness,
@@ -27,10 +27,11 @@ import (
 // it exits, a thread keeps its transcript on disk and continues the same
 // harness session on every new message.
 //
-// Continuity works two ways. A harness with a session id px0 can control
-// (claude, cursor-agent) resumes its own session, so the harness keeps its own
-// context. Every other harness, and any harness switched to mid-thread, is
-// replayed the earlier transcript inside the prompt.
+// Continuity works two ways, both handled by the delegation framework's session
+// package. A harness with a session id px0 can control (claude, cursor-agent,
+// agy, gemini) resumes its own session, so the harness keeps its own context.
+// Every other harness, and any harness switched to mid-thread, is replayed the
+// earlier transcript inside the prompt.
 //
 // There is no overlap guard between threads or against inline edits: two
 // harnesses writing the same lines is last write wins.
@@ -222,16 +223,6 @@ func newThreadID() string {
 	return "t" + hex.EncodeToString(b[:])
 }
 
-// newUUID returns a random version 4 UUID, the form claude's --session-id wants.
-func newUUID() string {
-	var b [16]byte
-	rand.Read(b[:])
-	b[6] = b[6]&0x0f | 0x40
-	b[8] = b[8]&0x3f | 0x80
-	h := hex.EncodeToString(b[:])
-	return h[0:8] + "-" + h[8:12] + "-" + h[12:16] + "-" + h[16:20] + "-" + h[20:]
-}
-
 func threadTitle(msg string) string {
 	line := strings.TrimSpace(strings.SplitN(strings.TrimSpace(msg), "\n", 2)[0])
 	r := []rune(line)
@@ -356,49 +347,6 @@ func (tm *threadManager) SetScope(id, scope string) error {
 	tm.saveLocked()
 	tm.publishThreadLocked(t)
 	return nil
-}
-
-// threadNative reports whether px0 can hand this harness its own session.
-func threadNative(name string) bool {
-	return name == "claude" || name == "cursor-agent" || name == "agy" || name == "gemini"
-}
-
-// threadArgv adds the session and output flags a thread turn needs to the
-// harness's headless argv. Flag order does not matter to these CLIs, so the
-// extras go right after the binary. Every other harness runs unchanged and is
-// replayed the transcript instead.
-func threadArgv(name string, template []string, sessionID string, resume bool) []string {
-	var extra []string
-	switch name {
-	case "claude":
-		extra = []string{"--output-format", "stream-json", "--verbose"}
-		if resume {
-			extra = append(extra, "--resume", sessionID)
-		} else {
-			extra = append(extra, "--session-id", sessionID)
-		}
-	case "cursor-agent":
-		if sessionID != "" {
-			extra = []string{"--resume", sessionID}
-		}
-	case "agy":
-		extra = []string{"--output-format", "stream-json"}
-		if resume && sessionID != "" {
-			extra = append(extra, "--conversation", sessionID)
-		}
-	case "gemini":
-		extra = []string{"--output-format", "stream-json"}
-		if resume && sessionID != "" {
-			extra = append(extra, "--resume", sessionID)
-		} else if sessionID != "" {
-			extra = append(extra, "--session-id", sessionID)
-		}
-	}
-	out := make([]string, 0, len(template)+len(extra))
-	out = append(out, template[0])
-	out = append(out, extra...)
-	out = append(out, template[1:]...)
-	return out
 }
 
 // threadPrompt composes what the harness is told for one turn. The anchor and
@@ -615,107 +563,71 @@ func (tm *threadManager) Send(id, message string) (*thread, error) {
 	return tm.Get(id), nil
 }
 
-// createCursorChat asks cursor-agent for a chat id it will accept on --resume.
-func (tm *threadManager) createCursorChat(ctx context.Context, bin string) string {
-	c, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(c, bin, "create-chat")
-	cmd.Dir = tm.root
-	out, err := cmd.Output()
-	if err != nil {
-		return ""
-	}
-	lines := strings.Fields(strings.TrimSpace(string(out)))
-	if len(lines) == 0 {
-		return ""
-	}
-	return lines[len(lines)-1]
-}
-
 func (tm *threadManager) runTurn(ctx context.Context, cancel context.CancelFunc, r *threadRun) {
 	defer cancel()
 
-	// Settle the session before composing the prompt: whether the harness
-	// remembers the conversation decides whether it must be replayed.
 	tm.mu.Lock()
 	t := tm.threads[r.tid]
 	if t == nil {
 		tm.mu.Unlock()
 		return
 	}
-	sessionID, live := t.SessionID, t.SessionLive
+	st := session.State{ID: t.SessionID, Harness: t.SessionHarness, Live: t.SessionLive}
 	tm.mu.Unlock()
-
-	if sessionID == "" {
-		switch r.name {
-		case "claude", "gemini":
-			sessionID = newUUID()
-		case "cursor-agent":
-			sessionID = tm.createCursorChat(ctx, r.base[0])
-		}
-	}
-	native := threadNative(r.name) && (sessionID != "" || r.name == "agy")
-	// Only a session the harness really started remembers the conversation.
-	// Anything else, including a session whose first turn failed, is replayed.
-	replay := len(r.prior) > 0 && !(native && live)
-
-	tm.mu.Lock()
-	if t := tm.threads[r.tid]; t != nil && native && sessionID != "" {
-		t.SessionID = sessionID
-	}
-	tm.mu.Unlock()
-
-	prCtx, scopeChanged := "", false
-	if tm.prContext != nil {
-		tm.mu.Lock()
-		scope := t.Scope
-		scopeChanged = scope != t.ScopeSent
-		tm.mu.Unlock()
-		prCtx = tm.prContext(scope)
-		if prCtx != "" {
-			tm.mu.Lock()
-			t.ScopeSent = scope
-			tm.saveLocked()
-			tm.mu.Unlock()
-		}
-	}
-	prompt := threadPrompt(t, r.prior, r.message, replay, prCtx, scopeChanged)
-	argv := r.base
-	if native {
-		argv = threadArgv(r.name, r.base, sessionID, live)
-	}
-
-	if uiVerbose {
-		uiVerbosePrompt(0, r.name, prompt, os.Stdout)
-	}
 
 	before := worktreeSnapshot(tm.root)
 	started := time.Now()
-	stderr := &tailBuffer{max: agentLogBytes}
-	sink := &threadSink{tm: tm, tid: r.tid, turn: r.turn, harness: r.name}
+	sink := &threadSink{tm: tm, tid: r.tid, turn: r.turn}
 
-	res := harness.Run(ctx, harness.Command{Name: r.name, Args: argv, Model: r.model}, prompt, harness.Options{
-		Dir:      tm.root,
-		Timeout:  threadTurnTimeout,
-		LogBytes: agentLogBytes,
-		Stdout:   sink,
-		Stderr:   stderr,
+	// The session package settles the session first (whether the harness
+	// remembers the conversation decides whether the prompt must replay it),
+	// then asks for the prompt, runs the harness and decodes what it prints.
+	out := session.RunTurn(ctx, session.Turn{
+		Command:    harness.Command{Name: r.name, Args: r.base, Model: r.model},
+		State:      st,
+		HasHistory: len(r.prior) > 0,
+		OnPlan: func(p session.Plan) {
+			tm.mu.Lock()
+			if t := tm.threads[r.tid]; t != nil && p.Native && p.State.ID != "" {
+				t.SessionID = p.State.ID
+			}
+			tm.mu.Unlock()
+		},
+		Prompt: func(replay bool) string {
+			prCtx, scopeChanged := "", false
+			if tm.prContext != nil {
+				tm.mu.Lock()
+				scope := t.Scope
+				scopeChanged = scope != t.ScopeSent
+				tm.mu.Unlock()
+				prCtx = tm.prContext(scope)
+				if prCtx != "" {
+					tm.mu.Lock()
+					t.ScopeSent = scope
+					tm.saveLocked()
+					tm.mu.Unlock()
+				}
+			}
+			prompt := threadPrompt(t, r.prior, r.message, replay, prCtx, scopeChanged)
+			if uiVerbose {
+				uiVerbosePrompt(0, r.name, prompt, os.Stdout)
+			}
+			return prompt
+		},
+		Options: harness.Options{Dir: tm.root, Timeout: threadTurnTimeout, LogBytes: agentLogBytes},
+		OnEvent: sink.event,
 	})
-	sink.flush()
-	err := res.Err
-	if err == nil && sink.failure != "" {
-		err = errors.New(sink.failure)
-	}
+	err := out.Err
 
 	changed := changedSince(tm.root, before)
 	tm.agent.settle(changed)
 
 	tm.mu.Lock()
 	if t := tm.threads[r.tid]; t != nil {
-		if t.SessionID == "" && sink.sessionID != "" {
-			t.SessionID = sink.sessionID
+		if t.SessionID == "" && out.State.ID != "" {
+			t.SessionID = out.State.ID
 		}
-		if (sink.started && (r.name == "claude" || r.name == "agy" || r.name == "gemini")) || (r.name == "cursor-agent" && native && err == nil) {
+		if out.State.Live {
 			t.SessionLive = true
 		}
 		r.turn.Running = false
@@ -723,7 +635,7 @@ func (tm *threadManager) runTurn(ctx context.Context, cancel context.CancelFunc,
 		r.turn.Changed = changed
 		if err != nil {
 			msg := err.Error()
-			if tail := strings.TrimSpace(stderr.String()); tail != "" && strings.TrimSpace(r.turn.Reply) == "" {
+			if tail := strings.TrimSpace(out.Result.Stderr); tail != "" && strings.TrimSpace(r.turn.Reply) == "" {
 				if len(tail) > 2000 {
 					tail = tail[len(tail)-2000:]
 				}
@@ -785,77 +697,24 @@ func (tm *threadManager) Close() {
 
 // ---------------------------------------------------------------- output
 
-// threadSink turns a harness's stdout into the turn's reply as it arrives.
-// claude, agy, and gemini speak stream-json, one event per line, from which the
-// assistant's text deltas and tool calls are pulled and streamed live to the UI.
-// Anything else is treated as the reply itself, line by line.
+// threadSink turns the harness's events into the turn's reply as they arrive
+// and streams them live to the UI. The stream package decodes the output:
+// claude, agy and gemini speak stream-json, anything else is plain text.
 type threadSink struct {
-	tm        *threadManager
-	tid       string
-	turn      *threadTurn
-	harness   string
-	buf       []byte
-	started   bool   // harness reported a session id, so --resume will work next
-	sessionID string // session id discovered from stream
-	failure   string // harness's own error result
+	tm   *threadManager
+	tid  string
+	turn *threadTurn
 }
 
-func (s *threadSink) Write(p []byte) (int, error) {
-	s.buf = append(s.buf, p...)
-	for {
-		i := bytes.IndexByte(s.buf, '\n')
-		if i < 0 {
-			break
-		}
-		line := s.buf[:i]
-		s.buf = s.buf[i+1:]
-		s.line(string(bytes.TrimRight(line, "\r")))
-	}
-	return len(p), nil
-}
-
-func (s *threadSink) flush() {
-	if len(bytes.TrimSpace(s.buf)) > 0 {
-		s.line(string(s.buf))
-	}
-	s.buf = nil
-}
-
-func (s *threadSink) line(l string) {
-	switch s.harness {
-	case "claude":
-		for _, ev := range parseClaudeEvent(l) {
-			s.handleEvent(ev)
-		}
-	case "agy":
-		for _, ev := range parseAgyEvent(l) {
-			s.handleEvent(ev)
-		}
-	case "gemini":
-		for _, ev := range parseGeminiEvent(l) {
-			s.handleEvent(ev)
-		}
-	default:
-		s.text(l+"\n", false)
-	}
-}
-
-func (s *threadSink) handleEvent(ev claudeEvent) {
-	switch ev.kind {
-	case "session":
-		s.started = true
-		if ev.text != "" {
-			s.sessionID = ev.text
-		}
-	case "text":
-		s.text(ev.text, ev.block)
-	case "tool":
-		s.tool(ev.text)
-	case "error":
-		s.failure = ev.text
-	case "result":
+func (s *threadSink) event(ev stream.Event) {
+	switch ev.Kind {
+	case stream.Text:
+		s.text(ev.Text, ev.Block)
+	case stream.Tool:
+		s.tool(ev.Text)
+	case stream.Result:
 		if strings.TrimSpace(s.reply()) == "" {
-			s.text(ev.text, true)
+			s.text(ev.Text, true)
 		}
 	}
 }
@@ -897,194 +756,6 @@ func (tm *threadManager) maybeSaveLocked() {
 	if time.Since(tm.lastSave) >= threadSaveEvery {
 		tm.saveLocked()
 	}
-}
-
-type claudeEvent struct {
-	kind  string // session | text | tool | result | error
-	text  string
-	block bool
-}
-
-// parseClaudeEvent reads one line of `claude --output-format stream-json`.
-// Lines that are not events px0 cares about, or not JSON at all, yield nothing.
-func parseClaudeEvent(line string) []claudeEvent {
-	line = strings.TrimSpace(line)
-	if !strings.HasPrefix(line, "{") {
-		return nil
-	}
-	var ev struct {
-		Type      string `json:"type"`
-		Subtype   string `json:"subtype"`
-		SessionID string `json:"session_id"`
-		IsError   bool   `json:"is_error"`
-		Result    string `json:"result"`
-		Message   struct {
-			Content []struct {
-				Type  string          `json:"type"`
-				Text  string          `json:"text"`
-				Name  string          `json:"name"`
-				Input json.RawMessage `json:"input"`
-			} `json:"content"`
-		} `json:"message"`
-	}
-	if json.Unmarshal([]byte(line), &ev) != nil {
-		return nil
-	}
-	var out []claudeEvent
-	if ev.SessionID != "" {
-		out = append(out, claudeEvent{kind: "session"})
-	}
-	switch ev.Type {
-	case "assistant":
-		for _, c := range ev.Message.Content {
-			switch c.Type {
-			case "text":
-				if strings.TrimSpace(c.Text) != "" {
-					out = append(out, claudeEvent{kind: "text", text: c.Text, block: true})
-				}
-			case "tool_use":
-				out = append(out, claudeEvent{kind: "tool", text: toolLabel(c.Name, c.Input)})
-			}
-		}
-	case "result":
-		if ev.IsError {
-			msg := strings.TrimSpace(ev.Result)
-			if msg == "" {
-				msg = "the harness reported an error"
-			}
-			out = append(out, claudeEvent{kind: "error", text: msg})
-		} else if strings.TrimSpace(ev.Result) != "" {
-			out = append(out, claudeEvent{kind: "result", text: ev.Result})
-		}
-	}
-	return out
-}
-
-// parseAgyEvent reads one line of `agy --output-format stream-json`.
-func parseAgyEvent(line string) []claudeEvent {
-	line = strings.TrimSpace(line)
-	if !strings.HasPrefix(line, "{") {
-		return nil
-	}
-	var ev struct {
-		Event          string `json:"event"`
-		ConversationID string `json:"conversation_id"`
-		StepUpdate     *struct {
-			StepType string `json:"step_type"`
-			State    string `json:"state"`
-			ToolName string `json:"tool_name"`
-			ToolInfo *struct {
-				Name       string          `json:"name"`
-				Parameters json.RawMessage `json:"parameters"`
-			} `json:"tool_info"`
-			TextDelta string `json:"text_delta"`
-		} `json:"step_update"`
-		Result *struct {
-			Status   string `json:"status"`
-			Response string `json:"response"`
-			Error    string `json:"error"`
-		} `json:"result"`
-	}
-	if json.Unmarshal([]byte(line), &ev) != nil {
-		return nil
-	}
-	var out []claudeEvent
-	if ev.Event == "init" && ev.ConversationID != "" {
-		out = append(out, claudeEvent{kind: "session", text: ev.ConversationID})
-	}
-	if ev.Event == "step_update" && ev.StepUpdate != nil {
-		su := ev.StepUpdate
-		switch su.StepType {
-		case "tool":
-			if su.State == "ACTIVE" || su.State == "" {
-				name := su.ToolName
-				var params json.RawMessage
-				if su.ToolInfo != nil {
-					if su.ToolInfo.Name != "" {
-						name = su.ToolInfo.Name
-					}
-					params = su.ToolInfo.Parameters
-				}
-				out = append(out, claudeEvent{kind: "tool", text: toolLabel(name, params)})
-			}
-		case "agent_response":
-			if su.TextDelta != "" {
-				out = append(out, claudeEvent{kind: "text", text: su.TextDelta, block: false})
-			}
-		}
-	}
-	if ev.Event == "result" && ev.Result != nil {
-		r := ev.Result
-		if r.Status != "" && r.Status != "SUCCESS" {
-			errText := r.Error
-			if errText == "" {
-				errText = "the harness reported an error"
-			}
-			out = append(out, claudeEvent{kind: "error", text: errText})
-		} else if strings.TrimSpace(r.Response) != "" {
-			out = append(out, claudeEvent{kind: "result", text: r.Response})
-		}
-	}
-	return out
-}
-
-// parseGeminiEvent reads one line of `gemini --output-format stream-json`.
-func parseGeminiEvent(line string) []claudeEvent {
-	line = strings.TrimSpace(line)
-	if !strings.HasPrefix(line, "{") {
-		return nil
-	}
-	var ev struct {
-		Type       string          `json:"type"`
-		SessionID  string          `json:"session_id"`
-		Role       string          `json:"role"`
-		Content    string          `json:"content"`
-		Delta      bool            `json:"delta"`
-		ToolName   string          `json:"tool_name"`
-		Parameters json.RawMessage `json:"parameters"`
-		Status     string          `json:"status"`
-		Error      string          `json:"error"`
-	}
-	if json.Unmarshal([]byte(line), &ev) != nil {
-		return nil
-	}
-	var out []claudeEvent
-	if ev.Type == "init" && ev.SessionID != "" {
-		out = append(out, claudeEvent{kind: "session", text: ev.SessionID})
-	}
-	if ev.Type == "tool_use" {
-		out = append(out, claudeEvent{kind: "tool", text: toolLabel(ev.ToolName, ev.Parameters)})
-	}
-	if ev.Type == "message" && ev.Role == "assistant" && ev.Content != "" {
-		out = append(out, claudeEvent{kind: "text", text: ev.Content, block: false})
-	}
-	if ev.Type == "result" {
-		if ev.Status != "" && ev.Status != "success" {
-			errText := ev.Error
-			if errText == "" {
-				errText = "gemini reported an error"
-			}
-			out = append(out, claudeEvent{kind: "error", text: errText})
-		}
-	}
-	return out
-}
-
-// toolLabel is "Edit server.go" or "Bash go test ./...": the tool and the one
-// argument that says what it acted on.
-func toolLabel(name string, input json.RawMessage) string {
-	var in map[string]any
-	json.Unmarshal(input, &in)
-	for _, k := range []string{"file_path", "path", "AbsolutePath", "TargetFile", "command", "CommandLine", "pattern", "query", "url", "description"} {
-		if v, ok := in[k].(string); ok && v != "" {
-			v = strings.Join(strings.Fields(v), " ")
-			if r := []rune(v); len(r) > 120 {
-				v = string(r[:120]) + "…"
-			}
-			return name + " " + v
-		}
-	}
-	return name
 }
 
 // ---------------------------------------------------------------- events
