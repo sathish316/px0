@@ -25,15 +25,19 @@ if [ ! -x "$bin" ]; then
 fi
 
 if [ -f "$run/px0.pid" ] && kill -0 "$(cat "$run/px0.pid")" 2>/dev/null; then
+  port=$(cat "$run/px0.port" 2>/dev/null || echo "$port")
   echo "px0 is already running (pid $(cat "$run/px0.pid")) at http://localhost:$port/"
 else
   nohup "$bin" -no-open -port "$port" "$ws" >"$run/px0.log" 2>&1 &
   echo $! >"$run/px0.pid"
   for _ in $(seq 1 100); do
-    curl -sf "http://127.0.0.1:$port/api/meta" >/dev/null 2>&1 && break
+    url=$(sed -n 's/^ *url: *\(http[^ ]*\).*/\1/p' "$run/px0.log" | head -1)
+    [ -n "$url" ] && curl -sf "$url/api/meta" >/dev/null 2>&1 && break
     kill -0 "$(cat "$run/px0.pid")" 2>/dev/null || { cat "$run/px0.log" >&2; exit 1; }
     sleep 0.1
   done
+  port=${url##*:}  # px0 moves to another port when this one is taken
+  echo "$port" >"$run/px0.port"
   echo "px0 is running (pid $(cat "$run/px0.pid")) at http://localhost:$port/  log: $run/px0.log"
 fi
 
