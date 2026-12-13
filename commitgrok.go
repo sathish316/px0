@@ -415,6 +415,7 @@ func (s *Server) handleCommitGrokCommit(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	files := prgParseDiff(diff)
+	prgHighlight(files)
 	adds, dels := 0, 0
 	for _, f := range files {
 		adds += f.Additions

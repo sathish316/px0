@@ -28,6 +28,9 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/alecthomas/chroma/v2"
+	"github.com/alecthomas/chroma/v2/lexers"
 )
 
 //go:embed prgrok/prompts
@@ -581,6 +584,7 @@ type prgLine struct {
 	O int    `json:"o,omitempty"` // old line number
 	N int    `json:"n,omitempty"` // new line number
 	X string `json:"x"`
+	H string `json:"h,omitempty"` // syntax-highlighted X; set by prgHighlight for the browser only
 }
 
 type prgHunk struct {
@@ -706,6 +710,68 @@ func prgParseDiff(text string) []prgFile {
 		}
 	}
 	return files
+}
+
+// prgHighlight fills Line.H with Chroma-highlighted markup for each file's
+// language. Each hunk is lexed once per side (old = context+deleted, new =
+// context+added) so a line is tokenised in its own code context. The agent
+// prompts never see H.
+func prgHighlight(files []prgFile) {
+	for i := range files {
+		f := &files[i]
+		if f.Binary {
+			continue
+		}
+		lexer := lexers.Match(filepath.Base(f.Path))
+		if lexer == nil {
+			continue
+		}
+		lexer = chroma.Coalesce(lexer)
+		for j := range f.Hunks {
+			lines := f.Hunks[j].Lines
+			var oldSrc, newSrc []string
+			for _, l := range lines {
+				switch l.T {
+				case "d":
+					oldSrc = append(oldSrc, l.X)
+				case "a":
+					newSrc = append(newSrc, l.X)
+				case "c":
+					oldSrc = append(oldSrc, l.X)
+					newSrc = append(newSrc, l.X)
+				}
+			}
+			var oldH, newH []string
+			if len(oldSrc) > 0 {
+				oldH = highlightLines(lexer, strings.Join(oldSrc, "\n"), len(oldSrc))
+			}
+			if len(newSrc) > 0 {
+				newH = highlightLines(lexer, strings.Join(newSrc, "\n"), len(newSrc))
+			}
+			oi, ni := 0, 0
+			for k := range lines {
+				l := &lines[k]
+				switch l.T {
+				case "d":
+					if oi < len(oldH) {
+						l.H = oldH[oi]
+					}
+					oi++
+				case "a":
+					if ni < len(newH) {
+						l.H = newH[ni]
+					}
+					ni++
+				case "c":
+					if ni < len(newH) {
+						l.H = newH[ni]
+					}
+					oi++
+					ni++
+				}
+			}
+		}
+	}
 }
 
 // prgAnnotate renders files the way the prompts describe: FILE/HUNK headings
@@ -1321,6 +1387,7 @@ func (s *Server) handlePRGrokPR(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	files := prgParseDiff(diff)
+	prgHighlight(files)
 	adds, dels := 0, 0
 	for _, f := range files {
 		adds += f.Additions

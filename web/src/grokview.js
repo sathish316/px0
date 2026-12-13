@@ -584,13 +584,15 @@ export function createGrokView(cfg) {
     return rows;
   }
 
-  const prgCell = (cls, no, text, mark) => {
+  /** `html` is the server's token markup for `text` (escaped, with <i class=...> spans); plain text when absent. */
+  const prgCell = (cls, no, text, mark, html) => {
     const no_ = document.createElement('span');
     no_.className = 'prg-no';
     no_.textContent = no || '';
     const code = document.createElement('span');
     code.className = `prg-code ${cls}`;
-    code.textContent = (mark || '') + (text ?? '');
+    if (html == null) code.textContent = (mark || '') + (text ?? '');
+    else code.innerHTML = esc(mark || '') + html;
     return [no_, code];
   };
 
@@ -611,7 +613,7 @@ export function createGrokView(cfg) {
         const row = document.createElement('div');
         row.className = `prg-row-u prg-l-${l.t}`;
         row.append(...prgCell('', l.o, l.x, l.t === 'a' ? '+' : l.t === 'd' ? '-' : ' ').slice(0, 1),
-          ...prgCell('', l.n, l.x, l.t === 'a' ? '+' : l.t === 'd' ? '-' : ' '));
+          ...prgCell('', l.n, l.x, l.t === 'a' ? '+' : l.t === 'd' ? '-' : ' ', l.h));
         table.append(row);
       }
     } else {
@@ -626,8 +628,8 @@ export function createGrokView(cfg) {
         flushNotes(r.right?.n);
         const row = document.createElement('div');
         row.className = 'prg-row-s';
-        const left = r.left ? prgCell(r.ctx ? 'ctx' : 'del', r.left.o, r.left.x) : prgCell('empty', '', '');
-        const right = r.right ? prgCell(r.ctx ? 'ctx' : 'add', r.right.n, r.right.x) : prgCell('empty', '', '');
+        const left = r.left ? prgCell(r.ctx ? 'ctx' : 'del', r.left.o, r.left.x, '', r.left.h) : prgCell('empty', '', '');
+        const right = r.right ? prgCell(r.ctx ? 'ctx' : 'add', r.right.n, r.right.x, '', r.right.h) : prgCell('empty', '', '');
         row.append(...left, ...right);
         table.append(row);
       }

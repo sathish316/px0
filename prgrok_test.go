@@ -499,3 +499,22 @@ func TestPRGrokLastPageWithoutTotal(t *testing.T) {
 		}
 	}
 }
+
+func TestPrgHighlightTokenisesEachSideAndLeavesPromptsPlain(t *testing.T) {
+	diff := "diff --git a/A.java b/A.java\n--- a/A.java\n+++ b/A.java\n@@ -1,2 +1,2 @@\n public class A {\n-    int x = 1;\n+    String s = \"<b>\";\n"
+	files := prgParseDiff(diff)
+	if files[0].Hunks[0].Lines[1].H != "" {
+		t.Fatal("prgParseDiff must leave H empty so agent prompts stay plain")
+	}
+	prgHighlight(files)
+	lines := files[0].Hunks[0].Lines
+	if !strings.Contains(lines[0].H, "<i class=") {
+		t.Errorf("context line not highlighted: %q", lines[0].H)
+	}
+	if !strings.Contains(lines[1].H, "<i class=") || strings.Contains(lines[1].H, "String") {
+		t.Errorf("deleted line should be tokenised from its own text: %q", lines[1].H)
+	}
+	if h := lines[2].H; !strings.Contains(h, "&lt;b&gt;") || strings.Contains(h, "<b>") {
+		t.Errorf("added line must be HTML-escaped: %q", h)
+	}
+}
